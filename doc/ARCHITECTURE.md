@@ -29,8 +29,8 @@ Grinder/
 ├── Domain/
 │   ├── Models/
 │   │   ├── PomodoroTask.swift        # @Model (SwiftData): id, name, workMinutes, restMinutes, createdAt
-│   │   ├── FocusSession.swift        # @Model (SwiftData): id, taskNameSnapshot, startedAt, endedAt,
-│   │   │                             #   durationSeconds, wasEndedEarly
+│   │   ├── FocusSession.swift        # @Model (SwiftData): id, taskNameSnapshot, phaseRawValue,
+│   │   │                             #   startedAt, endedAt, durationSeconds, wasEndedEarly, wasSkipped, notes
 │   │   ├── TimerPhase.swift          # enum: .focus, .shortRest, .longRest
 │   │   ├── TimerSnapshot.swift       # Codable struct for persisting paused timer state across quit/relaunch
 │   │   └── HotKeyShortcut.swift      # Codable keyCode + Carbon modifiers + display string formatting
@@ -85,12 +85,10 @@ Grinder/
 
 ### 1. Explicit Timer State Machine (`PomodoroTimerEngine`)
 - **State:** `selectedTask`, `phase` (`.focus` | `.shortRest` | `.longRest`), `runState` (`.idle` | `.running(endDate: Date)` | `.paused(remaining: TimeInterval)`), `activeFocusStartedAt: Date?`, `accumulatedElapsedSeconds: TimeInterval`.
-- **Session Recording Rule:** A `FocusSession` is recorded only when `phase == .focus` and actual elapsed focus seconds > 0 under three triggers:
-  1. Timer reaches `00:00` → `wasEndedEarly = false`
-  2. User clicks **Fast Forward** → `wasEndedEarly = true`
-  3. User **switches tasks** mid-focus → `wasEndedEarly = true`
-- **Back (Restart)** resets elapsed time and `remaining` to full period duration without recording a session.
-- **Rest periods** (`.shortRest`, `.longRest`) are never recorded as sessions.
+- **Session Recording Rule:**
+  - **Focus periods** record a `FocusSession` (`phase = .focus`) when elapsed ≥ 1s on natural completion (`wasEndedEarly = false`), **Fast Forward** (`wasEndedEarly = true`), or **task switch** (`wasEndedEarly = true`).
+  - **Rest / Long Break periods** record a `FocusSession` (`phase = .shortRest` / `.longRest`) on natural completion (`wasSkipped = false`) or **Fast Forward** (`wasSkipped = true`, even at 0s elapsed).
+  - **Session Notes** (`sessionNotes`) attach to the recorded session and are also editable afterward in Reports; `Back` (Restart) discards elapsed time without logging and preserves draft notes.
 - **Dependency Injection:** Injects a `DateProvider` (`() -> Date`) and side-effect delegates (`onSessionCompleted`, `onPeriodFinished`) so the entire state machine is unit-testable with zero sleeps or flakiness.
 
 ### 2. Window Management (`WindowControllerHelper`)

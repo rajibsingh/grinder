@@ -49,19 +49,22 @@ Grinder is a focused, lightweight native macOS Pomodoro timer designed to stay q
   - If a Focus period is active with elapsed time > 0, ends and logs the current session with its actual elapsed duration (marked as early-ended/partial) and increments the long-break focus counter.
   - Loads the newly selected task's work/rest durations, resets to the Focus phase, and waits **paused** until Play is pressed.
 
-### 2. Phase Indicator & Circular Timer
+### 2. Phase Indicator, Task Context, Notes & Circular Timer
 - Below the task dropdown:
-  - **Phase Indicator:** Displays the current phase (`Focus`, `Rest`, or `Long Break`) highlighted with the active Focus or Rest color.
-  - **Circular Progress Ring:** Next to the indicator; total circumference equals the active period's length and **fills up** as time elapses, styled with the active Focus/Rest color.
-  - **Countdown Display:** Remaining time (`MM:SS`) displayed subtly underneath the circular ring.
+  - **Active Phase Card:** Highlighted with the active Focus or Rest color.
+    - Displays the **active Task Name** prominently above the phase indicator so it is immediately clear which task is active.
+    - **Phase Indicator:** Displays the current phase (`Focus`, `Rest`, or `Long Break`) with active color accent and long-break progress dots.
+    - **Circular Progress Ring:** Next to the indicator; total circumference equals the active period's length and **fills up** as time elapses, styled with the active Focus/Rest color.
+    - **Countdown Display:** Remaining time (`MM:SS`) displayed subtly underneath the circular ring.
+  - **Session Notes:** A compact, subtle note field below the timer card allows jotting down what you're working on during an active session; notes are saved onto the session when it ends and can also be viewed or edited anytime in Reports.
 
 ### 3. Timer Controls
 Three buttons with appropriate icons underneath the timer:
-1. **Back (Restart):** Resets the current period to its full duration, stays in the same phase, discards any elapsed time (does **not** log a session), and waits paused.
-2. **Play / Pause:** Toggles between running and paused states.
+1. **Back (Restart):** Resets the current period to its full duration, stays in the same phase, discards any elapsed time (does **not** log a session), and waits paused (preserving any draft session note).
+2. **Start / Pause / Resume:** Displays **Start** at the beginning of a period, **Pause** while running, and **Resume** when paused partway through.
 3. **Fast Forward:** Immediately ends the current period and transitions to the next phase (`Focus → Rest/Long Break` or `Rest/Long Break → Focus`).
    - If triggered during a **Focus** period with elapsed time > 0, logs the actual elapsed focus time as an early-ended (partial) session and increments the long-break focus counter.
-   - Rest periods are never logged.
+   - If triggered during a **Rest** or **Long Break** period, logs the rest period as **Skipped** (even at 0 seconds elapsed) with any elapsed rest time.
 
 ### 4. Transitions, Long Breaks & Lifecycle
 - **Auto-Start:** By default, periods wait **paused** until Play is clicked (on task selection, restart, or period completion). Users can enable **Auto-start next period** in Preferences.
@@ -82,15 +85,15 @@ Three buttons with appropriate icons underneath the timer:
   - Optionally sends a macOS Notification Center banner when a period ends (configurable toggle in Preferences).
 
 ### 6. Reports
-Located in a section below the timer controls on the main pane. Only **Focus** sessions (completed and early-ended with elapsed > 0) are recorded; Rest periods are excluded.
+Located in a section below the timer controls on the main pane. Records both **Focus** sessions (completed and early-ended with elapsed > 0) and **Rest / Long Break** periods (completed or skipped via Fast Forward).
 - **Today's Report:**
-  - Opens a standard window displaying today's Focus sessions in chronological order.
-  - **Daily Summary:** Shows total focus time and total session count for the day.
-  - **Session Row:** Displays snapshotted task name, start–end timestamps (e.g., `09:00 – 09:25`), duration, a subtle indicator if the session was ended early (partial), and a **Delete** action to remove entries.
+  - Opens a standard window displaying today's Focus and Rest periods inline in chronological order.
+  - **Daily Summary:** Shows **Total Focus** time and **Focus Sessions** count (Focus-only), plus a separate **Total Rest** metric (with skipped rest count when applicable).
+  - **Session Row:** Displays snapshotted task name, phase color dot (Focus vs. Rest color) and Rest/Long Break badge, start–end timestamps (e.g., `09:00 – 09:25`), duration, subtle `"Partial"` or `"Skipped"` badge, viewable/editable **Session Notes**, and a **Delete** action.
 - **Past Reports:**
   - Opens a standard window displaying a monthly calendar widget.
   - Days containing one or more recorded sessions are visually highlighted.
-  - Clicking a highlighted day opens a standard report window for that date using the same layout, summary, and delete actions as Today's Report.
+  - Clicking a highlighted day opens a standard report window for that date using the same layout, summary, note editing, and delete actions as Today's Report.
 
 ### 7. Preferences (`⌘,`)
 Organized into clean macOS Settings tabs:
