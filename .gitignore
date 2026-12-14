@@ -1,0 +1,48 @@
+# macOS
+.DS_Store
+._*
+
+# Xcode user data & workspace state
+xcuserdata/
+*.xcuserstate
+*.xcscmblueprint
+*.xccheckout
+*.pbxuser
+!default.pbxuser
+*.mode1v3
+!default.mode1v3
+*.mode2v3
+!default.mode2v3
+*.perspectivev3
+!default.perspectivev3
+*.moved-aside
+*.hmap
+*.xcconfig.local
+project.xcworkspace/xcshareddata/IDEWorkspaceChecks.plist
+
+# Build products & compiled binaries
+build/
+DerivedData/
+*.app/
+*.appex/
+*.dSYM/
+*.dSYM.zip
+*.ipa
+*.pkg
+*.dmg
+*.xcarchive/
+*.xcresult/
+*.framework/
+*.xcframework/
+*.dylib
+*.a
+*.o
+*.so
+*.pcm
+*.swiftmodule
+*.swiftdoc
+*.swiftsourceinfo
+
+# Swift Package Manager
+.build/
+.swiftpm/xcode/package.xcworkspace/contents.xcworkspacedata

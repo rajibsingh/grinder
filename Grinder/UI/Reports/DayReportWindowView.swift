@@ -4,6 +4,8 @@ struct DayReportWindowView: View {
     let coordinator: AppCoordinator
     let date: Date
 
+    @State private var isExportSheetPresented = false
+
     private static let dateHeaderFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateStyle = .full
@@ -55,13 +57,32 @@ struct DayReportWindowView: View {
         }
         .frame(minWidth: 440, idealWidth: 500, minHeight: 360, idealHeight: 460)
         .navigationTitle(titleText)
+        .sheet(isPresented: $isExportSheetPresented) {
+            MarkdownExportSheet(
+                markdown: MarkdownReportFormatter.format(summary: summary)
+            )
+        }
     }
 
     private var headerView: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(titleText)
-                .font(.title3)
-                .fontWeight(.semibold)
+            HStack {
+                Text(titleText)
+                    .font(.title3)
+                    .fontWeight(.semibold)
+
+                Spacer()
+
+                Button {
+                    isExportSheetPresented = true
+                } label: {
+                    Label("Export Markdown", systemImage: "square.and.arrow.up")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(summary.sessions.isEmpty)
+                .help("View and copy this report as a Markdown table")
+            }
 
             HStack(spacing: 12) {
                 SummaryMetricCard(
@@ -73,7 +94,7 @@ struct DayReportWindowView: View {
                 )
 
                 SummaryMetricCard(
-                    title: "Focus Sessions",
+                    title: "Sessions",
                     value: "\(summary.focusSessionCount)",
                     subtitle: nil,
                     icon: "checkmark.circle.fill",

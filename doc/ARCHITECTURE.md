@@ -38,7 +38,8 @@ Grinder/
 │   │   ├── PomodoroTimerEngine.swift # @Observable state machine: play/pause/back/fastForward/switchTask/tick
 │   │   └── LongBreakTracker.swift    # Pure daily + post-long-break focus counter logic
 │   └── Reports/
-│       └── ReportAggregator.swift    # Pure grouping, daily totals, and calendar-day highlighting helpers
+│       ├── ReportAggregator.swift    # Pure grouping, daily totals, and calendar-day highlighting helpers
+│       └── MarkdownReportFormatter.swift # Pure GFM table + summary formatter for report export
 ├── Services/
 │   ├── Persistence/
 │   │   ├── TaskRepository.swift      # CRUD + first-launch default task seeding
@@ -64,8 +65,9 @@ Grinder/
 │   │   └── TaskEditorWindowView.swift# Dedicated window for creating and editing tasks
 │   ├── Reports/
 │   │   ├── DayReportWindowView.swift # Shared standard window for Today's Report & any selected past date
+│   │   ├── MarkdownExportSheet.swift # Sheet displaying copyable raw Markdown report table
 │   │   ├── PastReportsCalendarView.swift # Lightweight month calendar highlighting active days
-│   │   └── SessionRowView.swift      # Task snapshot, HH:mm–HH:mm, duration, partial badge, delete action
+│   │   └── SessionRowView.swift      # Task snapshot, HH:mm–HH:mm, duration, partial/skipped badge, notes, delete
 │   └── Settings/
 │       ├── PreferencesView.swift     # Tabbed macOS Settings window (⌘,)
 │       ├── GeneralSettingsTab.swift

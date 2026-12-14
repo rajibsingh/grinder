@@ -18,7 +18,7 @@ struct GrinderApp: App {
                 TaskEditorWindowView(coordinator: coordinator, request: request)
             }
         }
-        .defaultSize(width: 350, height: 240)
+        .defaultSize(width: 360, height: 245)
         .windowResizability(.contentSize)
 
         WindowGroup("Focus Report", id: SceneID.dayReport, for: Date.self) { $date in

@@ -5,6 +5,7 @@ struct TaskEditorWindowView: View {
     let request: TaskEditorRequest
 
     @Environment(\.dismiss) private var dismiss
+    @FocusState private var isTitleFocused: Bool
 
     @State private var name: String = ""
     @State private var workMinutesText: String = "25"
@@ -38,30 +39,32 @@ struct TaskEditorWindowView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(isEditing ? "Edit Task" : "New Task")
-                .font(.title3)
-                .fontWeight(.semibold)
+            editableTitleHeader
 
-            Form {
-                TextField("Task Name", text: $name, prompt: Text("e.g. Deep Work"))
+            VStack(spacing: 12) {
+                durationRow(
+                    title: "Work Period",
+                    text: $workMinutesText
+                )
 
-                HStack {
-                    TextField("Work Period (min)", text: $workMinutesText)
-                        .monospacedDigit()
-                    Text("minutes")
-                        .foregroundStyle(.secondary)
-                        .font(.caption)
-                }
+                Divider()
 
-                HStack {
-                    TextField("Rest Period (min)", text: $restMinutesText)
-                        .monospacedDigit()
-                    Text("minutes")
-                        .foregroundStyle(.secondary)
-                        .font(.caption)
-                }
+                durationRow(
+                    title: "Rest Period",
+                    text: $restMinutesText
+                )
             }
-            .formStyle(.grouped)
+            .padding(14)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(.quaternary.opacity(0.45))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(.separator.opacity(0.45), lineWidth: 0.75)
+            )
+
+            Spacer(minLength: 0)
 
             HStack {
                 Spacer()
@@ -79,8 +82,48 @@ struct TaskEditorWindowView: View {
             }
         }
         .padding(18)
-        .frame(minWidth: 320, idealWidth: 350, minHeight: 230)
+        .frame(minWidth: 330, idealWidth: 360, minHeight: 230, idealHeight: 245)
+        .navigationTitle(isEditing ? "Edit Task" : "New Task")
         .onAppear(perform: loadInitialValues)
+    }
+
+    private var editableTitleHeader: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            TextField(
+                isEditing ? "Task Name" : "New Task",
+                text: $name,
+                prompt: Text(isEditing ? "Task Name" : "New Task")
+            )
+            .textFieldStyle(.plain)
+            .font(.title2.weight(.semibold))
+            .focused($isTitleFocused)
+            .accessibilityLabel("Task Name")
+
+            Rectangle()
+                .fill(isTitleFocused ? Color.accentColor : Color.secondary.opacity(0.3))
+                .frame(height: isTitleFocused ? 1.5 : 1)
+                .animation(.easeInOut(duration: 0.15), value: isTitleFocused)
+        }
+    }
+
+    private func durationRow(title: String, text: Binding<String>) -> some View {
+        HStack(spacing: 10) {
+            Text(title)
+                .font(.body)
+
+            Spacer()
+
+            TextField("25", text: text)
+                .textFieldStyle(.roundedBorder)
+                .multilineTextAlignment(.trailing)
+                .monospacedDigit()
+                .frame(width: 72)
+
+            Text("minutes")
+                .foregroundStyle(.secondary)
+                .font(.caption)
+                .frame(width: 50, alignment: .leading)
+        }
     }
 
     private func loadInitialValues() {
@@ -92,6 +135,7 @@ struct TaskEditorWindowView: View {
             workMinutesText = "\(existing.workMinutes)"
             restMinutesText = "\(existing.restMinutes)"
         }
+        isTitleFocused = true
     }
 
     private func save() {

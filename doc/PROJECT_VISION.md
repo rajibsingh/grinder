@@ -40,9 +40,9 @@ Grinder is a focused, lightweight native macOS Pomodoro timer designed to stay q
   - No artificial min/max duration limits (any positive integer > 0).
 - **First-Launch Default:** Pre-populates a default task (e.g., `Focus`, 25 min work / 5 min rest).
 - **Dropdown UX (HIG-styled custom popover):**
-  - Pinned top action: **New Task…** — opens a dedicated window to create a new task.
+  - Pinned top action: **New Task…** — opens a dedicated window with an inline editable title field at the top (`New Task` placeholder, auto-focused) and per-task **Work Period** and **Rest Period** duration fields cleanly visible below it.
   - Lists all saved tasks; each row displays inline **Edit** and **Delete** icon buttons.
-  - **Edit:** Opens the task editor window to modify name, work duration, and rest duration.
+  - **Edit:** Opens the same task editor window with the task's name editable in the header alongside its Work Period and Rest Period fields.
   - **Delete:** Removes the task from the list. If the deleted task was active, automatically selects another task (or shows an empty prompt to create a new task if none remain).
   - **Historical Integrity:** Past session reports store a snapshot of the task's name at recording time, so renaming or deleting a task never alters historical reports.
 - **Switching Tasks Mid-Session:**
@@ -90,6 +90,7 @@ Located in a section below the timer controls on the main pane. Records both **F
   - Opens a standard window displaying today's Focus and Rest periods inline in chronological order.
   - **Daily Summary:** Shows **Total Focus** time and **Focus Sessions** count (Focus-only), plus a separate **Total Rest** metric (with skipped rest count when applicable).
   - **Session Row:** Displays snapshotted task name, phase color dot (Focus vs. Rest color) and Rest/Long Break badge, start–end timestamps (e.g., `09:00 – 09:25`), duration, subtle `"Partial"` or `"Skipped"` badge, viewable/editable **Session Notes**, and a **Delete** action.
+  - **Markdown Export:** An **Export Markdown** button opens a sheet displaying the day's heading, daily Focus/Rest totals, and a GitHub Flavored Markdown table (`Time`, `Task`, `Type`, `Duration`, `Status`, `Notes`) ready to select and copy (or copy in one click via **Copy All**).
 - **Past Reports:**
   - Opens a standard window displaying a monthly calendar widget.
   - Days containing one or more recorded sessions are visually highlighted.
@@ -112,3 +113,4 @@ Organized into clean macOS Settings tabs:
 
 ## Deferred Items
 - **Trial & Monetization:** Free app with trial period; post-trial behavior, paywall UX, and StoreKit 2 purchase flow are deferred until after v1 core functionality is complete.
+
