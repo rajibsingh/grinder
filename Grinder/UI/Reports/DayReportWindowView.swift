@@ -7,13 +7,6 @@ struct DayReportWindowView: View {
 
     @State private var isExportSheetPresented = false
 
-    private static let dateHeaderFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateStyle = .full
-        formatter.timeStyle = .none
-        return formatter
-    }()
-
     private var summary: DailyReportSummary {
         _ = coordinator.sessionsRevision
         _ = coordinator.manualBlocksRevision
@@ -25,7 +18,7 @@ struct DayReportWindowView: View {
         if Calendar.current.isDateInToday(date) {
             return "Today's Report"
         }
-        return Self.dateHeaderFormatter.string(from: date)
+        return TimeFormatters.fullDate.string(from: date)
     }
 
     private var trackedSubtitle: String? {

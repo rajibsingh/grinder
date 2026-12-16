@@ -6,21 +6,12 @@ struct SessionRowView: View {
     let taskColor: Color
     let pauseColor: Color
 
-    private static let timeFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateStyle = .none
-        formatter.timeStyle = .short
-        return formatter
-    }()
-
     private var timeRangeText: String {
-        let start = Self.timeFormatter.string(from: session.startedAt)
-        let end = Self.timeFormatter.string(from: session.endedAt)
-        return start == end ? start : "\(start) – \(end)"
+        TimeFormatters.timeRange(from: session.startedAt, to: session.endedAt)
     }
 
     private var pauseSummary: String? {
-        MarkdownReportFormatter.pauseSummaryText(for: session.pauseIntervals, timeFormatter: Self.timeFormatter)
+        MarkdownReportFormatter.pauseSummaryText(for: session.pauseIntervals, timeFormatter: TimeFormatters.shortTime)
     }
 
     var body: some View {
@@ -85,17 +76,8 @@ struct SessionRowView: View {
 struct ManualBlockReportRowView: View {
     let block: ManualTimeBlockRecord
 
-    private static let timeFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateStyle = .none
-        formatter.timeStyle = .short
-        return formatter
-    }()
-
     private var timeRangeText: String {
-        let start = Self.timeFormatter.string(from: block.startedAt)
-        let end = Self.timeFormatter.string(from: block.endedAt)
-        return start == end ? start : "\(start) – \(end)"
+        TimeFormatters.timeRange(from: block.startedAt, to: block.endedAt)
     }
 
     var body: some View {

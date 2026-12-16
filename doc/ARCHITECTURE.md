@@ -88,8 +88,7 @@ Grinder/
 
 ### Shared Window Management & Persistence
 - **Window Scenes (`GrinderApp` & `WindowControllerHelper`):**
-  - **Main Timer Window:** Uses an `NSViewRepresentable` bridge to configure `.floating` level (or `.normal` when unpinned), `[.canJoinAllSpaces, .fullScreenAuxiliary]`, and initial top-right screen placement.
-  - **Planner Window:** Dedicated single-instance standard SwiftUI `Window` scene that opens automatically on app launch alongside the Main Timer pane, and is also reachable from the Main Timer footer and `Window` menu.
+  - **Unified Main Window:** Combines `MainTimerView` (Timer controls on top), `PlannerWindowView` (24-hour timeline in the middle), and `ReportsFooterView` (bottom bar) in a single `Window` scene. Uses an `NSViewRepresentable` bridge to configure `.floating` level (or `.normal` when unpinned), `[.canJoinAllSpaces, .fullScreenAuxiliary]`, `isMovableByWindowBackground = false` (so Planner drags never move the window), and initial top-right screen placement.
   - **Secondary Windows:** `TaskEditor`, `TodayReport`, `PastReports`, and `DayReport` use standard SwiftUI `Window` / `WindowGroup(id:for:)` scenes.
 - **Sandboxed Global Shortcuts (`GlobalHotKeyService`):** Uses `Carbon.HIToolbox`'s `RegisterEventHotKey` / `UnregisterEventHotKey` with zero polling CPU and no Accessibility permission required.
 - **Local SwiftData Persistence:**

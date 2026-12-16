@@ -1,10 +1,11 @@
 import SwiftUI
 
+/// Unified single-window workspace with the Timer panel pinned on top,
+/// the 24-hour Planner timeline in the middle, and quick Report triggers at the bottom.
 struct MainTimerView: View {
     let coordinator: AppCoordinator
 
     @Environment(\.openWindow) private var openWindow
-    @State private var hasAutoOpenedPlanner = false
 
     private var engine: PomodoroTimerEngine { coordinator.timerEngine }
     private var preferences: PreferencesStore { coordinator.preferences }
@@ -13,42 +14,52 @@ struct MainTimerView: View {
     }
 
     var body: some View {
-        VStack(spacing: 12) {
-            topBar
+        VStack(spacing: 0) {
+            // Top section: Timer controls & active session
+            VStack(spacing: 10) {
+                topBar
 
-            if engine.selectedTask == nil {
-                emptyTaskPrompt
-            } else {
-                elapsedTimerCard
-                if let prompt = coordinator.pendingCollisionPrompt {
-                    ScheduledBlockCollisionBanner(
-                        prompt: prompt,
-                        pauseColor: preferences.pauseColor,
-                        onStopAndLog: { coordinator.resolveCollisionStopAndLog() },
-                        onPushForward: { coordinator.resolveCollisionKeepTrackingAndPush() },
-                        onDeleteBlock: { coordinator.resolveCollisionDeleteScheduledBlock() }
-                    )
+                if engine.selectedTask == nil {
+                    emptyTaskPrompt
+                } else {
+                    elapsedTimerCard
+                    if let prompt = coordinator.pendingCollisionPrompt {
+                        ScheduledBlockCollisionBanner(
+                            prompt: prompt,
+                            pauseColor: preferences.pauseColor,
+                            onStopAndLog: { coordinator.resolveCollisionStopAndLog() },
+                            onPushForward: { coordinator.resolveCollisionKeepTrackingAndPush() },
+                            onDeleteBlock: { coordinator.resolveCollisionDeleteScheduledBlock() }
+                        )
+                    }
+                    sessionNoteField
                 }
-                sessionNoteField
-            }
 
-            TimerControlsView(
-                isRunning: engine.isRunning,
-                hasActiveSession: engine.hasActiveSession,
-                primaryButtonTitle: engine.primaryControlTitle,
-                isEnabled: engine.selectedTask != nil,
-                activeColor: activeColor,
-                onDiscard: { coordinator.discardTimer() },
-                onTogglePlayPause: { engine.togglePlayPause() },
-                onStopAndLog: { coordinator.stopAndLogTimer() }
-            )
+                TimerControlsView(
+                    isRunning: engine.isRunning,
+                    hasActiveSession: engine.hasActiveSession,
+                    primaryButtonTitle: engine.primaryControlTitle,
+                    isEnabled: engine.selectedTask != nil,
+                    activeColor: activeColor,
+                    onDiscard: { coordinator.discardTimer() },
+                    onTogglePlayPause: { engine.togglePlayPause() },
+                    onStopAndLog: { coordinator.stopAndLogTimer() }
+                )
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 12)
+            .padding(.bottom, 12)
 
             Divider()
 
+            // Middle section: Full 24-hour Today Planner timeline
+            PlannerWindowView(coordinator: coordinator)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            Divider()
+
+            // Bottom bar: Today's Report & Past Reports
             ReportsFooterView(
-                onOpenPlanner: {
-                    openWindow(id: SceneID.planner)
-                },
                 onOpenTodayReport: {
                     let today = Calendar.current.startOfDay(for: Date())
                     openWindow(id: SceneID.dayReport, value: today)
@@ -57,23 +68,16 @@ struct MainTimerView: View {
                     openWindow(id: SceneID.pastReports)
                 }
             )
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 8)
-        .padding(.bottom, 14)
-        .frame(minWidth: 280, idealWidth: 304, minHeight: 356, idealHeight: 388)
+        .frame(minWidth: 360, idealWidth: 440, minHeight: 560, idealHeight: 780)
         .background(
             MainWindowAccessor(
                 controller: coordinator.windowController,
                 alwaysOnTop: preferences.alwaysOnTop
             )
         )
-        .onAppear {
-            if !hasAutoOpenedPlanner {
-                hasAutoOpenedPlanner = true
-                openWindow(id: SceneID.planner)
-            }
-        }
     }
 
     private var topBar: some View {
@@ -108,56 +112,60 @@ struct MainTimerView: View {
         let isPausedMidSession = !engine.isRunning && engine.hasActiveSession
         let statusTint: Color = isPausedMidSession ? preferences.pauseColor : activeColor
 
-        return VStack(spacing: 10) {
-            HStack(spacing: 6) {
-                Circle()
-                    .fill(statusTint)
-                    .frame(width: 8, height: 8)
+        return HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(statusTint)
+                        .frame(width: 8, height: 8)
 
-                if let taskName = engine.selectedTask?.name {
-                    Text(taskName)
-                        .font(.subheadline)
-                        .fontWeight(.semibold)
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
+                    if let taskName = engine.selectedTask?.name {
+                        Text(taskName)
+                            .font(.subheadline)
+                            .fontWeight(.semibold)
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
                 }
 
-                Spacer(minLength: 4)
+                HStack(spacing: 6) {
+                    Text(engine.statusTitle)
+                        .font(.caption2)
+                        .fontWeight(.semibold)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(
+                            Capsule()
+                                .fill(statusTint.opacity(0.18))
+                        )
+                        .foregroundStyle(statusTint)
 
-                Text(engine.statusTitle)
-                    .font(.caption2)
-                    .fontWeight(.semibold)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2)
-                    .background(
-                        Capsule()
-                            .fill(statusTint.opacity(0.18))
-                    )
-                    .foregroundStyle(statusTint)
+                    if engine.hasActiveSession && !engine.canLogCurrentSession {
+                        Text("< 1m not logged")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
             }
 
+            Spacer(minLength: 8)
+
             Text(engine.formattedElapsedTime)
-                .font(.system(size: 38, weight: .semibold, design: .rounded))
+                .font(.system(size: 32, weight: .semibold, design: .rounded))
                 .monospacedDigit()
                 .foregroundStyle(engine.hasActiveSession ? .primary : .secondary)
                 .contentTransition(.numericText())
-
-            if engine.hasActiveSession && !engine.canLogCurrentSession {
-                Text("Sessions under 1 min aren't logged")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 14)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity)
         .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(activeColor.opacity(0.08))
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .strokeBorder(
                     isPausedMidSession ? preferences.pauseColor.opacity(0.5) : activeColor.opacity(0.28),
                     lineWidth: 1
@@ -205,20 +213,25 @@ struct MainTimerView: View {
     }
 
     private var emptyTaskPrompt: some View {
-        VStack(spacing: 10) {
+        HStack(spacing: 12) {
             Image(systemName: "timer")
-                .font(.title2)
+                .font(.title3)
                 .foregroundStyle(.secondary)
             Text("Create a task to start tracking")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
+            Spacer()
             Button("New Task…") {
                 openWindow(id: SceneID.taskEditor, value: TaskEditorRequest.create)
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.small)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(.vertical, 16)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 12)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(.quaternary.opacity(0.45))
+        )
     }
 }

@@ -89,13 +89,13 @@ final class PreferencesStore {
     }
 
     private static func encode<T: Encodable>(_ value: T, forKey key: String, in defaults: UserDefaults) {
-        if let data = try? JSONEncoder().encode(value) {
+        if let data = JSONCodec.encode(value) {
             defaults.set(data, forKey: key)
         }
     }
 
     private static func decode<T: Decodable>(_ type: T.Type, forKey key: String, in defaults: UserDefaults) -> T? {
         guard let data = defaults.data(forKey: key) else { return nil }
-        return try? JSONDecoder().decode(type, from: data)
+        return JSONCodec.decode(type, from: data)
     }
 }

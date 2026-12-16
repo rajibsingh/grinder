@@ -281,12 +281,7 @@ final class PomodoroTimerEngine {
         if let pauseStart = activePauseStartedAt, effectiveEnd > pauseStart {
             pauses.append(PauseInterval(startedAt: pauseStart, endedAt: effectiveEnd))
         }
-        let clippedPauses = pauses.compactMap { pause -> PauseInterval? in
-            let s = max(startedAt, pause.startedAt)
-            let e = min(effectiveEnd, pause.endedAt)
-            guard e > s else { return nil }
-            return PauseInterval(startedAt: s, endedAt: e)
-        }
+        let clippedPauses = pauses.clipped(from: startedAt, to: effectiveEnd)
 
         let effectiveElapsed: TimeInterval
         if let capDate, capDate < now {
@@ -427,12 +422,13 @@ final class PomodoroTimerEngine {
         tickTask?.cancel()
         tickTask = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(500))
+                guard let self, self.isRunning else { break }
+                // Align wakeups to 1-second elapsed boundaries (1 Hz) to minimize CPU usage.
+                let fractional = self.elapsedSeconds.truncatingRemainder(dividingBy: 1.0)
+                let delaySeconds = max(0.05, 1.0 - fractional)
+                try? await Task.sleep(for: .seconds(delaySeconds))
                 guard !Task.isCancelled else { break }
-                self?.tick()
-                if self?.isRunning != true {
-                    break
-                }
+                self.tick()
             }
         }
     }

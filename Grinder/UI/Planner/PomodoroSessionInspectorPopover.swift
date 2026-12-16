@@ -14,13 +14,6 @@ struct PomodoroSessionInspectorPopover: View {
     @State private var draftNotes: String = ""
     @State private var hasLoaded = false
 
-    private static let timeFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateStyle = .none
-        formatter.timeStyle = .short
-        return formatter
-    }()
-
     private var selectedTask: TaskDescriptor? {
         guard let selectedTaskID else { return nil }
         return tasks.first { $0.id == selectedTaskID }
@@ -84,7 +77,7 @@ struct PomodoroSessionInspectorPopover: View {
     private var timeDetailsSection: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(timeRange(block.start, block.end))
+                Text(TimeFormatters.timeRange(from: block.start, to: block.end))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
@@ -106,7 +99,7 @@ struct PomodoroSessionInspectorPopover: View {
             }
 
             let pauses = block.session?.pauseIntervals ?? block.liveBlock?.pauseIntervals ?? []
-            if let summary = MarkdownReportFormatter.pauseSummaryText(for: pauses, timeFormatter: Self.timeFormatter) {
+            if let summary = MarkdownReportFormatter.pauseSummaryText(for: pauses, timeFormatter: TimeFormatters.shortTime) {
                 Label(summary, systemImage: "pause.circle.fill")
                     .font(.caption2)
                     .foregroundStyle(pauseColor)
@@ -148,10 +141,8 @@ struct PomodoroSessionInspectorPopover: View {
                             Text(block.taskName).tag(UUID?.none)
                         }
                         ForEach(tasks) { task in
-                            HStack(spacing: 6) {
-                                Text(task.name)
-                            }
-                            .tag(UUID?.some(task.id))
+                            Text(task.name)
+                                .tag(UUID?.some(task.id))
                         }
                     }
                     .labelsHidden()
@@ -206,11 +197,5 @@ struct PomodoroSessionInspectorPopover: View {
                 .controlSize(.small)
             }
         }
-    }
-
-    private func timeRange(_ start: Date, _ end: Date) -> String {
-        let s = Self.timeFormatter.string(from: start)
-        let e = Self.timeFormatter.string(from: end)
-        return s == e ? s : "\(s) – \(e)"
     }
 }

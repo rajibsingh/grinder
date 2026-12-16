@@ -11,11 +11,7 @@ enum PlannerTimelineBuilder {
         liveBlock: LiveTimerBlock?,
         calendar: Calendar = .current
     ) -> [PlannerTrackedBlock] {
-        let dayStart = calendar.startOfDay(for: dayDate)
-        guard let dayEnd = calendar.date(byAdding: .day, value: 1, to: dayStart) else {
-            return []
-        }
-        let dayBounds = TimeRange(start: dayStart, end: dayEnd)
+        let dayBounds = calendar.dayBounds(for: dayDate)
 
         var blocks: [PlannerTrackedBlock] = []
 
@@ -86,27 +82,7 @@ enum PlannerTimelineBuilder {
         pauses: [PauseInterval]
     ) -> [PlannerBlockSegment] {
         guard end > start else { return [] }
-
-        let clippedPauses = pauses
-            .compactMap { pause -> PauseInterval? in
-                let pStart = max(start, pause.startedAt)
-                let pEnd = min(end, pause.endedAt)
-                guard pEnd > pStart else { return nil }
-                return PauseInterval(startedAt: pStart, endedAt: pEnd)
-            }
-            .sorted { $0.startedAt < $1.startedAt }
-
-        var mergedPauses: [PauseInterval] = []
-        for pause in clippedPauses {
-            if let last = mergedPauses.last, pause.startedAt <= last.endedAt {
-                mergedPauses[mergedPauses.count - 1] = PauseInterval(
-                    startedAt: last.startedAt,
-                    endedAt: max(last.endedAt, pause.endedAt)
-                )
-            } else {
-                mergedPauses.append(pause)
-            }
-        }
+        let mergedPauses = pauses.clippedAndMerged(from: start, to: end)
 
         var result: [PlannerBlockSegment] = []
         var cursor = start

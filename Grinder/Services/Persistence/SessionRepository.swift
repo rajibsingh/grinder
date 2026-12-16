@@ -49,22 +49,13 @@ final class SessionRepository {
     }
 
     func fetchSessions(onDay date: Date, calendar: Calendar = .current) -> [FocusSession] {
-        let startOfDay = calendar.startOfDay(for: date)
-        guard let nextDay = calendar.date(byAdding: .day, value: 1, to: startOfDay) else {
-            return []
-        }
-        return fetchSessions(from: startOfDay, to: nextDay)
+        let bounds = calendar.dayBounds(for: date)
+        return fetchSessions(from: bounds.start, to: bounds.end)
     }
 
     func fetchSessions(inMonthContaining date: Date, calendar: Calendar = .current) -> [FocusSession] {
-        let components = calendar.dateComponents([.year, .month], from: date)
-        guard
-            let startOfMonth = calendar.date(from: components),
-            let nextMonth = calendar.date(byAdding: .month, value: 1, to: startOfMonth)
-        else {
-            return []
-        }
-        return fetchSessions(from: startOfMonth, to: nextMonth)
+        guard let bounds = calendar.monthBounds(containing: date) else { return [] }
+        return fetchSessions(from: bounds.start, to: bounds.end)
     }
 
     func session(byID id: UUID) -> FocusSession? {
@@ -93,12 +84,7 @@ final class SessionRepository {
     /// clipping any pause intervals to the new range and recalculating active duration.
     func updateSessionTimeRange(id: UUID, startedAt: Date, endedAt: Date) {
         guard let session = session(byID: id), endedAt > startedAt else { return }
-        let clippedPauses = session.pauseIntervals.compactMap { pause -> PauseInterval? in
-            let s = max(startedAt, pause.startedAt)
-            let e = min(endedAt, pause.endedAt)
-            guard e > s else { return nil }
-            return PauseInterval(startedAt: s, endedAt: e)
-        }
+        let clippedPauses = session.pauseIntervals.clipped(from: startedAt, to: endedAt)
         let wallClock = max(0, Int(endedAt.timeIntervalSince(startedAt).rounded()))
         let paused = clippedPauses.reduce(0) { $0 + $1.durationSeconds }
         session.startedAt = startedAt

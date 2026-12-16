@@ -9,12 +9,6 @@ struct PastReportsCalendarView: View {
     private let calendar = Calendar.current
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 4), count: 7)
 
-    private static let monthYearFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "LLLL yyyy"
-        return formatter
-    }()
-
     private var activeDayNumbers: Set<Int> {
         _ = coordinator.sessionsRevision
         _ = coordinator.manualBlocksRevision
@@ -61,7 +55,7 @@ struct PastReportsCalendarView: View {
 
     private var monthHeader: some View {
         HStack {
-            Text(Self.monthYearFormatter.string(from: displayedMonth))
+            Text(TimeFormatters.monthYear.string(from: displayedMonth))
                 .font(.title3)
                 .fontWeight(.semibold)
 

@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 
 /// Renders a tracked Task block on the Planner timeline in its Task's current color,
@@ -17,15 +16,6 @@ struct PomodoroBlockView: View {
 
     @State private var isInspectorPresented = false
     @State private var isHovered = false
-    @State private var isTopHandleHovered = false
-    @State private var isBottomHandleHovered = false
-
-    private static let timeFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateStyle = .none
-        formatter.timeStyle = .short
-        return formatter
-    }()
 
     private var taskColor: Color {
         block.colorRGBA.color
@@ -63,12 +53,22 @@ struct PomodoroBlockView: View {
         }
         .overlay(alignment: .top) {
             if !block.isLive {
-                resizeHandle(edge: .top, isHovered: $isTopHandleHovered)
+                TimelineResizeHandle(
+                    edge: .top,
+                    isEnabled: true,
+                    onChanged: onResizeChanged,
+                    onEnded: onResizeEnded
+                )
             }
         }
         .overlay(alignment: .bottom) {
             if !block.isLive {
-                resizeHandle(edge: .bottom, isHovered: $isBottomHandleHovered)
+                TimelineResizeHandle(
+                    edge: .bottom,
+                    isEnabled: true,
+                    onChanged: onResizeChanged,
+                    onEnded: onResizeEnded
+                )
             }
         }
         .contextMenu {
@@ -92,16 +92,6 @@ struct PomodoroBlockView: View {
                 onDelete: onDelete,
                 onDismiss: { isInspectorPresented = false }
             )
-        }
-        .onDisappear {
-            if isTopHandleHovered {
-                NSCursor.pop()
-                isTopHandleHovered = false
-            }
-            if isBottomHandleHovered {
-                NSCursor.pop()
-                isBottomHandleHovered = false
-            }
         }
     }
 
@@ -213,34 +203,7 @@ struct PomodoroBlockView: View {
         }
     }
 
-    private func resizeHandle(edge: ManualBlockResizeEdge, isHovered: Binding<Bool>) -> some View {
-        Color.clear
-            .frame(height: 6)
-            .contentShape(Rectangle())
-            .onHover { hovering in
-                if hovering && !isHovered.wrappedValue {
-                    isHovered.wrappedValue = true
-                    NSCursor.resizeUpDown.push()
-                } else if !hovering && isHovered.wrappedValue {
-                    isHovered.wrappedValue = false
-                    NSCursor.pop()
-                }
-            }
-            .highPriorityGesture(
-                DragGesture(minimumDistance: 2, coordinateSpace: .named("planner-grid"))
-                    .onChanged { value in
-                        onResizeChanged(edge, value.location.y)
-                    }
-                    .onEnded { value in
-                        onResizeEnded(edge, value.location.y)
-                    }
-            )
-    }
-
     private var compactRangeText: String {
-        let start = Self.timeFormatter.string(from: displayRange.start)
-        let end = Self.timeFormatter.string(from: displayRange.end)
-        let mins = max(1, Int((displayRange.duration / 60).rounded()))
-        return "\(start) – \(end) (\(mins)m)"
+        TimeFormatters.compactRangeWithMinutes(from: displayRange.start, to: displayRange.end)
     }
 }

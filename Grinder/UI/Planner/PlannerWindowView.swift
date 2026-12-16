@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// Full-fledged 24-hour Today Planner window with live clock indicator, auto-scroll to now,
-/// editable per-task tracked blocks, interactive manual time-blocking, and 1-minute collision prompt.
+/// Embeddable 24-hour Today Planner panel placed directly below the Timer inside the main window.
+/// Refreshes on a lightweight 15-second cadence (and immediately on state/data mutations)
+/// rather than per-second timer ticks to keep CPU usage minimal.
 struct PlannerWindowView: View {
     let coordinator: AppCoordinator
 
@@ -12,25 +13,19 @@ struct PlannerWindowView: View {
     @State private var clipboardBlock: ManualTimeBlockRecord?
     @State private var hasScrolledInitially = false
 
-    private static let dayHeaderFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "EEEE, MMM d"
-        return formatter
-    }()
-
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 5)) { context in
+        TimelineView(.periodic(from: .now, by: 15)) { context in
             let now = context.date
             let calendar = Calendar.current
-            let dayStart = calendar.startOfDay(for: now)
-            let dayEnd = calendar.date(byAdding: .day, value: 1, to: dayStart) ?? dayStart.addingTimeInterval(86_400)
+            let dayBounds = calendar.dayBounds(for: now)
 
-            // Observe live revisions and timer state changes cleanly.
+            // Observe mutations and phase transitions without observing per-second `elapsedSeconds`.
             let _ = coordinator.sessionsRevision
             let _ = coordinator.manualBlocksRevision
             let _ = coordinator.tasks
             let _ = coordinator.timerEngine.runState
-            let _ = coordinator.timerEngine.elapsedSeconds
+            let _ = coordinator.timerEngine.activePeriodStartedAt
+            let _ = coordinator.timerEngine.selectedTask
 
             let trackedBlocks = coordinator.plannerTrackedBlocks(forDay: now, now: now, calendar: calendar)
             let manualBlocks = coordinator.manualBlocks(onDay: now, calendar: calendar)
@@ -41,18 +36,6 @@ struct PlannerWindowView: View {
                         scrollToCurrentTime(proxy: proxy, now: now, animated: true)
                     })
 
-                    if let prompt = coordinator.pendingCollisionPrompt {
-                        ScheduledBlockCollisionBanner(
-                            prompt: prompt,
-                            pauseColor: coordinator.preferences.pauseColor,
-                            onStopAndLog: { coordinator.resolveCollisionStopAndLog() },
-                            onPushForward: { coordinator.resolveCollisionKeepTrackingAndPush(at: now) },
-                            onDeleteBlock: { coordinator.resolveCollisionDeleteScheduledBlock() }
-                        )
-                        .padding(.horizontal, 14)
-                        .padding(.bottom, 10)
-                    }
-
                     if floatingCopySource != nil {
                         floatingCopyBanner
                     }
@@ -61,8 +44,8 @@ struct PlannerWindowView: View {
 
                     ScrollView(.vertical) {
                         PlannerTimelineCanvasView(
-                            dayStart: dayStart,
-                            dayEnd: dayEnd,
+                            dayStart: dayBounds.start,
+                            dayEnd: dayBounds.end,
                             now: now,
                             trackedBlocks: trackedBlocks,
                             manualBlocks: manualBlocks,
@@ -77,7 +60,7 @@ struct PlannerWindowView: View {
                                 coordinator.createManualBlock(title: "Untitled", startedAt: start, endedAt: end)
                             },
                             onUpdateManualBlockTitle: { id, title in
-                                coordinator.updateManualBlockTitle(id: id, title: title)
+                                coordinator.updateManualBlock(id: id, title: title)
                             },
                             onUpdateManualBlockRange: { id, start, end in
                                 coordinator.updateManualBlock(id: id, startedAt: start, endedAt: end)
@@ -114,41 +97,39 @@ struct PlannerWindowView: View {
                 }
             }
         }
-        .frame(minWidth: 420, idealWidth: 500, minHeight: 520, idealHeight: 700)
-        .navigationTitle("Planner")
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func headerBar(now: Date, onJumpToNow: @escaping () -> Void) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .center) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Today's Planner")
-                        .font(.title3)
-                        .fontWeight(.semibold)
-                    Text(Self.dayHeaderFormatter.string(from: now))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+                Text("Today")
+                    .font(.subheadline)
+                    .fontWeight(.semibold)
+
+                Text("· \(TimeFormatters.dayHeader.string(from: now))")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
 
                 Spacer()
 
                 Button(action: onJumpToNow) {
                     Label("Now", systemImage: "clock")
-                        .font(.caption)
+                        .font(.caption2)
                 }
                 .buttonStyle(.bordered)
-                .controlSize(.small)
+                .controlSize(.mini)
                 .help("Scroll to current time")
             }
 
-            HStack(spacing: 12) {
-                legendDot(color: coordinator.preferences.defaultTaskColor, label: "Task Color")
+            HStack(spacing: 10) {
+                legendDot(color: coordinator.preferences.defaultTaskColor, label: "Task")
                 legendDot(color: coordinator.preferences.pauseColor, label: "Paused")
                 HStack(spacing: 4) {
                     RoundedRectangle(cornerRadius: 2, style: .continuous)
                         .strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [2.5, 1.5]))
                         .foregroundStyle(.secondary)
-                        .frame(width: 9, height: 9)
+                        .frame(width: 8, height: 8)
                     Text("Manual")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
@@ -156,13 +137,13 @@ struct PlannerWindowView: View {
 
                 Spacer()
 
-                Text("Drag empty space to add block")
+                Text("Drag empty space to add")
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
     }
 
     private var floatingCopyBanner: some View {
@@ -172,7 +153,7 @@ struct PlannerWindowView: View {
                 .foregroundStyle(Color.accentColor)
 
             Text("Move pointer over an open gap to snap copy · Click to place · Esc to cancel")
-                .font(.caption)
+                .font(.caption2)
                 .foregroundStyle(.primary)
 
             Spacer()
@@ -184,7 +165,7 @@ struct PlannerWindowView: View {
             .controlSize(.mini)
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 7)
+        .padding(.vertical, 6)
         .background(Color.accentColor.opacity(0.10))
     }
 

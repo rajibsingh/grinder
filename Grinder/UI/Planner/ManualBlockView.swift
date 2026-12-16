@@ -23,18 +23,9 @@ struct ManualBlockView: View {
 
     @State private var draftTitle = ""
     @State private var isHovered = false
-    @State private var isTopHandleHovered = false
-    @State private var isBottomHandleHovered = false
     @State private var activeDragStartedWithOption: Bool?
     @State private var activeDragStartY: CGFloat?
     @FocusState private var isTextFieldFocused: Bool
-
-    private static let timeFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateStyle = .none
-        formatter.timeStyle = .short
-        return formatter
-    }()
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -60,10 +51,20 @@ struct ManualBlockView: View {
         }
         .gesture(bodyMoveOrOptionCopyGesture)
         .overlay(alignment: .top) {
-            resizeHandle(edge: .top, isHovered: $isTopHandleHovered)
+            TimelineResizeHandle(
+                edge: .top,
+                isEnabled: !isEditing,
+                onChanged: onResizeChanged,
+                onEnded: onResizeEnded
+            )
         }
         .overlay(alignment: .bottom) {
-            resizeHandle(edge: .bottom, isHovered: $isBottomHandleHovered)
+            TimelineResizeHandle(
+                edge: .bottom,
+                isEnabled: !isEditing,
+                onChanged: onResizeChanged,
+                onEnded: onResizeEnded
+            )
         }
         .contextMenu {
             Button("Edit Description") {
@@ -92,16 +93,6 @@ struct ManualBlockView: View {
         .onChange(of: isTextFieldFocused) { _, focused in
             if !focused && isEditing {
                 onCommitEdit(draftTitle)
-            }
-        }
-        .onDisappear {
-            if isTopHandleHovered {
-                NSCursor.pop()
-                isTopHandleHovered = false
-            }
-            if isBottomHandleHovered {
-                NSCursor.pop()
-                isBottomHandleHovered = false
             }
         }
     }
@@ -242,37 +233,8 @@ struct ManualBlockView: View {
             }
     }
 
-    private func resizeHandle(edge: ManualBlockResizeEdge, isHovered: Binding<Bool>) -> some View {
-        Color.clear
-            .frame(height: 6)
-            .contentShape(Rectangle())
-            .onHover { hovering in
-                if hovering && !isHovered.wrappedValue {
-                    isHovered.wrappedValue = true
-                    NSCursor.resizeUpDown.push()
-                } else if !hovering && isHovered.wrappedValue {
-                    isHovered.wrappedValue = false
-                    NSCursor.pop()
-                }
-            }
-            .highPriorityGesture(
-                DragGesture(minimumDistance: 2, coordinateSpace: .named("planner-grid"))
-                    .onChanged { value in
-                        guard !isEditing else { return }
-                        onResizeChanged(edge, value.location.y)
-                    }
-                    .onEnded { value in
-                        guard !isEditing else { return }
-                        onResizeEnded(edge, value.location.y)
-                    }
-            )
-    }
-
     private var compactRangeText: String {
-        let start = Self.timeFormatter.string(from: displayRange.start)
-        let end = Self.timeFormatter.string(from: displayRange.end)
-        let mins = max(1, Int((displayRange.duration / 60).rounded()))
-        return "\(start) – \(end) (\(mins)m)"
+        TimeFormatters.compactRangeWithMinutes(from: displayRange.start, to: displayRange.end)
     }
 
     private func startInlineEdit() {

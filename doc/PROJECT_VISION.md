@@ -22,8 +22,7 @@ Grinder is a focused, lightweight native macOS start/stop time tracker and daily
   - **Pause Color:** Default **Muted Amber** (configurable in Preferences → Appearance; gray/amber tones are reserved for paused intervals on the Planner timeline).
   - **Manual Block Style:** Consistent, less vibrant neutral fill with a **dashed border** to stay clearly distinct from tracked Task blocks.
 - **Window Architecture & App Launch:**
-  - **Main Timer Pane:** Compact, resizable window opening by default at the **top-right corner** of the screen — large enough to read at a glance without being intrusive. **Always on Top ("Sticky")** is enabled by default (`true`), floating above other applications and visible across macOS Spaces and full-screen apps (toggleable via both the quick **Pin button** on the main pane and **Preferences**, kept in sync).
-  - **Planner View Window:** Full-fledged, standard (non-floating), single-instance macOS window that **opens automatically alongside the Main Timer pane on app launch**. Also accessible anytime via a button on the Main Timer pane and the `Window` menu.
+  - **Unified Main Window:** Single resizable window combining the **Timer panel on top**, the scrollable 24-hour **Planner panel** directly below it, and **Today's Report / Past Reports** triggers pinned at the bottom. Opens by default along the **top-right edge** of the screen. **Always on Top ("Sticky")** is enabled by default (`true`), floating above other applications and visible across macOS Spaces and full-screen apps (toggleable via both the quick **Pin button** and **Preferences**, kept in sync).
   - **Secondary Windows:** New Task / Edit Task windows, Today's Report, Past Reports (calendar), and Day Report windows open as **standard macOS windows** (non-floating).
   - **Preferences:** Opens via the standard macOS Settings window (`⌘,`).
 
@@ -94,7 +93,7 @@ Three buttons with appropriate icons underneath the timer:
 1. **Discard:** Resets the current timer to `00:00`, discards any elapsed time and pause history (does **not** log a session), and preserves any draft session note.
 2. **Start / Pause / Resume:** Displays **Start** at `00:00`, **Pause** while tracking, and **Resume** when paused partway through. Pausing keeps the session open and records the pause interval (`pausedAt`–`resumedAt`).
 3. **Stop & Log:** Immediately ends the current session, writes the tracked block (with active duration, pause intervals, and notes) to the Planner and Reports if active elapsed time is **≥ 1 minute** (ignoring accidental starts `< 1 minute`), clears the note, and resets to `00:00`.
-- **Footer Actions:** Below the timer controls, quick triggers for **Planner**, **Today's Report**, and **Past Reports**.
+- **Footer Actions:** Pinned at the bottom of the main window, quick triggers for **Today's Report** and **Past Reports**.
 
 ### 4. Lifecycle
 - **System Sleep:** Automatically pauses a running timer when the Mac goes to sleep.

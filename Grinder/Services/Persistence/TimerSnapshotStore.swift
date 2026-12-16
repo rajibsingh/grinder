@@ -15,13 +15,13 @@ final class UserDefaultsTimerSnapshotStore: TimerSnapshotStoring, @unchecked Sen
     }
 
     func save(_ snapshot: TimerSnapshot) {
-        guard let data = try? JSONEncoder().encode(snapshot) else { return }
+        guard let data = JSONCodec.encode(snapshot) else { return }
         defaults.set(data, forKey: key)
     }
 
     func load() -> TimerSnapshot? {
         guard let data = defaults.data(forKey: key) else { return nil }
-        return try? JSONDecoder().decode(TimerSnapshot.self, from: data)
+        return JSONCodec.decode(TimerSnapshot.self, from: data)
     }
 
     func clear() {

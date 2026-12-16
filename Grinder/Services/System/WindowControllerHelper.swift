@@ -47,22 +47,22 @@ final class MainWindowController {
     }
 
     private func configureAppearance(of window: NSWindow) {
-        window.isMovableByWindowBackground = true
-        window.titlebarAppearsTransparent = true
-        window.titleVisibility = .hidden
-        window.standardWindowButton(.zoomButton)?.isHidden = true
+        // Keep background dragging disabled so drag-to-create and block dragging on the Planner
+        // never accidentally drag the window itself.
+        window.isMovableByWindowBackground = false
     }
 
     private func positionTopRight(window: NSWindow) {
         guard let screen = window.screen ?? NSScreen.main else { return }
         let visibleFrame = screen.visibleFrame
-        let inset: CGFloat = 20
-        let windowSize = window.frame.size
-        let origin = NSPoint(
-            x: visibleFrame.maxX - windowSize.width - inset,
-            y: visibleFrame.maxY - windowSize.height - inset
+        let inset: CGFloat = 18
+        var frame = window.frame
+        frame.size.height = min(frame.size.height, visibleFrame.height - inset * 2)
+        frame.origin = NSPoint(
+            x: visibleFrame.maxX - frame.size.width - inset,
+            y: visibleFrame.maxY - frame.size.height - inset
         )
-        window.setFrameOrigin(origin)
+        window.setFrame(frame, display: true)
     }
 }
 

@@ -41,22 +41,13 @@ final class ManualBlockRepository {
     }
 
     func fetchBlocks(onDay date: Date, calendar: Calendar = .current) -> [ManualTimeBlock] {
-        let startOfDay = calendar.startOfDay(for: date)
-        guard let nextDay = calendar.date(byAdding: .day, value: 1, to: startOfDay) else {
-            return []
-        }
-        return fetchBlocks(from: startOfDay, to: nextDay)
+        let bounds = calendar.dayBounds(for: date)
+        return fetchBlocks(from: bounds.start, to: bounds.end)
     }
 
     func fetchBlocks(inMonthContaining date: Date, calendar: Calendar = .current) -> [ManualTimeBlock] {
-        let components = calendar.dateComponents([.year, .month], from: date)
-        guard
-            let startOfMonth = calendar.date(from: components),
-            let nextMonth = calendar.date(byAdding: .month, value: 1, to: startOfMonth)
-        else {
-            return []
-        }
-        return fetchBlocks(from: startOfMonth, to: nextMonth)
+        guard let bounds = calendar.monthBounds(containing: date) else { return [] }
+        return fetchBlocks(from: bounds.start, to: bounds.end)
     }
 
     func block(byID id: UUID) -> ManualTimeBlock? {
@@ -88,23 +79,16 @@ final class ManualBlockRepository {
         saveContext()
     }
 
-    /// Atomically applies push-forward updates, deletions (if a block collapsed to 0),
-    /// and newly split next-day manual blocks in a single persistence save.
+    /// Atomically applies push-forward updates and newly split next-day manual blocks in a single save.
     func applyMutationBatch(
         updated: [ManualTimeBlockRecord],
-        created: [ManualTimeBlockRecord],
-        deletedIDs: [UUID] = []
+        created: [ManualTimeBlockRecord]
     ) {
         for record in updated {
             if let existing = block(byID: record.id) {
                 existing.title = record.title
                 existing.startedAt = record.startedAt
                 existing.endedAt = record.endedAt
-            }
-        }
-        for id in deletedIDs {
-            if let existing = block(byID: id) {
-                modelContext.delete(existing)
             }
         }
         for record in created {

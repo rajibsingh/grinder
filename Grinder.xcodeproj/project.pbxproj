@@ -6,9 +6,6 @@
 	objectVersion = 77;
 	objects = {
 
-/* Begin PBXBuildFile section */
-/* End PBXBuildFile section */
-
 /* Begin PBXContainerItemProxy section */
 		A10000010000000000000010 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -28,7 +25,6 @@
 		A10000010000000000000020 /* Exceptions for "Grinder" folder in "Grinder" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
-				Resources/Grinder.entitlements,
 				Resources/Info.plist,
 			);
 			target = A10000010000000000000003 /* Grinder */;

@@ -40,20 +40,20 @@ final class PomodoroTask {
         self.name = name
         self.workMinutes = 25
         self.restMinutes = 5
-        self.colorData = Self.encodeColor(colorRGBA)
+        self.colorData = JSONCodec.encode(colorRGBA)
         self.createdAt = createdAt
     }
 
     var colorRGBA: RGBAColor {
         get {
             guard let data = colorData,
-                  let decoded = try? JSONDecoder().decode(RGBAColor.self, from: data) else {
+                  let decoded = JSONCodec.decode(RGBAColor.self, from: data) else {
                 return .defaultFocusBlue
             }
             return decoded
         }
         set {
-            colorData = Self.encodeColor(newValue)
+            colorData = JSONCodec.encode(newValue)
         }
     }
 
@@ -63,9 +63,5 @@ final class PomodoroTask {
             name: name,
             colorRGBA: colorRGBA
         )
-    }
-
-    private static func encodeColor(_ rgba: RGBAColor) -> Data? {
-        try? JSONEncoder().encode(rgba)
     }
 }

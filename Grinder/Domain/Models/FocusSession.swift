@@ -91,7 +91,7 @@ final class FocusSession {
         self.id = id
         self.taskID = taskID
         self.taskNameSnapshot = taskNameSnapshot
-        self.colorSnapshotData = Self.encodeColor(colorSnapshotRGBA)
+        self.colorSnapshotData = JSONCodec.encode(colorSnapshotRGBA)
         self.phaseRawValue = "focus"
         self.startedAt = startedAt
         self.endedAt = max(startedAt, endedAt)
@@ -99,7 +99,7 @@ final class FocusSession {
         self.wasEndedEarly = false
         self.wasSkipped = false
         self.notes = notes
-        self.pauseIntervalsData = Self.encodePauseIntervals(pauseIntervals)
+        self.pauseIntervalsData = pauseIntervals.isEmpty ? nil : JSONCodec.encode(pauseIntervals)
         self.linkedFocusSessionID = nil
     }
 
@@ -110,23 +110,23 @@ final class FocusSession {
     var colorSnapshotRGBA: RGBAColor {
         get {
             guard let data = colorSnapshotData,
-                  let decoded = try? JSONDecoder().decode(RGBAColor.self, from: data) else {
+                  let decoded = JSONCodec.decode(RGBAColor.self, from: data) else {
                 return .defaultFocusBlue
             }
             return decoded
         }
         set {
-            colorSnapshotData = Self.encodeColor(newValue)
+            colorSnapshotData = JSONCodec.encode(newValue)
         }
     }
 
     var pauseIntervals: [PauseInterval] {
         get {
             guard let data = pauseIntervalsData else { return [] }
-            return (try? JSONDecoder().decode([PauseInterval].self, from: data)) ?? []
+            return JSONCodec.decode([PauseInterval].self, from: data) ?? []
         }
         set {
-            pauseIntervalsData = Self.encodePauseIntervals(newValue)
+            pauseIntervalsData = newValue.isEmpty ? nil : JSONCodec.encode(newValue)
         }
     }
 
@@ -143,14 +143,5 @@ final class FocusSession {
             pauseIntervals: pauseIntervals,
             isLegacyRest: isLegacyRest
         )
-    }
-
-    private static func encodePauseIntervals(_ intervals: [PauseInterval]) -> Data? {
-        guard !intervals.isEmpty else { return nil }
-        return try? JSONEncoder().encode(intervals)
-    }
-
-    private static func encodeColor(_ rgba: RGBAColor) -> Data? {
-        try? JSONEncoder().encode(rgba)
     }
 }

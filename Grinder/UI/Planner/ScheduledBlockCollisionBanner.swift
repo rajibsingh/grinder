@@ -9,13 +9,6 @@ struct ScheduledBlockCollisionBanner: View {
     let onPushForward: () -> Void
     let onDeleteBlock: () -> Void
 
-    private static let timeFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateStyle = .none
-        formatter.timeStyle = .short
-        return formatter
-    }()
-
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
@@ -23,7 +16,7 @@ struct ScheduledBlockCollisionBanner: View {
                     .font(.caption)
                     .foregroundStyle(pauseColor)
 
-                Text("Upcoming: \"\(prompt.manualBlock.title)\" at \(Self.timeFormatter.string(from: prompt.manualBlock.startedAt))")
+                Text("Upcoming: \"\(prompt.manualBlock.title)\" at \(TimeFormatters.shortTime.string(from: prompt.manualBlock.startedAt))")
                     .font(.caption)
                     .fontWeight(.semibold)
                     .lineLimit(2)
