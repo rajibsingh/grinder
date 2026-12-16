@@ -14,10 +14,16 @@ struct TaskDropdownView: View {
         Button {
             isPopoverPresented.toggle()
         } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "checklist")
-                    .foregroundStyle(.secondary)
-                    .font(.caption)
+            HStack(spacing: 7) {
+                if let selectedTask {
+                    Circle()
+                        .fill(selectedTask.color)
+                        .frame(width: 9, height: 9)
+                } else {
+                    Image(systemName: "checklist")
+                        .foregroundStyle(.secondary)
+                        .font(.caption)
+                }
 
                 Text(selectedTask?.name ?? "Select a Task…")
                     .font(.subheadline)
@@ -26,13 +32,6 @@ struct TaskDropdownView: View {
                     .truncationMode(.tail)
 
                 Spacer(minLength: 4)
-
-                if let selectedTask {
-                    Text(selectedTask.summaryLabel)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                }
 
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.caption2)
@@ -124,23 +123,21 @@ private struct TaskDropdownRow: View {
     var body: some View {
         HStack(spacing: 6) {
             Button(action: onSelect) {
-                HStack(spacing: 6) {
+                HStack(spacing: 7) {
                     Image(systemName: "checkmark")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(Color.accentColor)
                         .opacity(isSelected ? 1 : 0)
                         .frame(width: 12)
 
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(task.name)
-                            .font(.subheadline)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                        Text(task.summaryLabel)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
-                    }
+                    Circle()
+                        .fill(task.color)
+                        .frame(width: 9, height: 9)
+
+                    Text(task.name)
+                        .font(.subheadline)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
 
                     Spacer(minLength: 4)
                 }
@@ -171,7 +168,7 @@ private struct TaskDropdownRow: View {
             }
         }
         .padding(.horizontal, 6)
-        .padding(.vertical, 5)
+        .padding(.vertical, 6)
         .background(
             RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .fill(isHovering ? Color.primary.opacity(0.08) : Color.clear)

@@ -8,8 +8,7 @@ struct TaskEditorWindowView: View {
     @FocusState private var isTitleFocused: Bool
 
     @State private var name: String = ""
-    @State private var workMinutesText: String = "25"
-    @State private var restMinutesText: String = "5"
+    @State private var selectedColorRGBA: RGBAColor = .defaultFocusBlue
     @State private var hasLoaded = false
 
     private var isEditing: Bool {
@@ -17,42 +16,51 @@ struct TaskEditorWindowView: View {
         return false
     }
 
-    private var parsedWorkMinutes: Int? {
-        guard let value = Int(workMinutesText.trimmingCharacters(in: .whitespaces)), value > 0 else {
-            return nil
-        }
-        return value
-    }
-
-    private var parsedRestMinutes: Int? {
-        guard let value = Int(restMinutesText.trimmingCharacters(in: .whitespaces)), value > 0 else {
-            return nil
-        }
-        return value
-    }
-
     private var canSave: Bool {
         !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && parsedWorkMinutes != nil
-            && parsedRestMinutes != nil
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             editableTitleHeader
 
-            VStack(spacing: 12) {
-                durationRow(
-                    title: "Work Period",
-                    text: $workMinutesText
-                )
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text("Task Color")
+                        .font(.body)
+                    Spacer()
+                    ColorPicker(
+                        "",
+                        selection: Binding(
+                            get: { selectedColorRGBA.color },
+                            set: { selectedColorRGBA = RGBAColor(color: $0) }
+                        ),
+                        supportsOpacity: false
+                    )
+                    .labelsHidden()
+                }
 
-                Divider()
+                HStack(spacing: 8) {
+                    ForEach(RGBAColor.taskPalette, id: \.self) { swatch in
+                        Button {
+                            selectedColorRGBA = swatch
+                        } label: {
+                            Circle()
+                                .fill(swatch.color)
+                                .frame(width: 22, height: 22)
+                                .overlay(
+                                    Circle()
+                                        .strokeBorder(Color.primary, lineWidth: swatch == selectedColorRGBA ? 2 : 0)
+                                        .padding(-2)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
 
-                durationRow(
-                    title: "Rest Period",
-                    text: $restMinutesText
-                )
+                Text("Gray and amber tones are reserved for paused intervals.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
             }
             .padding(14)
             .background(
@@ -77,74 +85,64 @@ struct TaskEditorWindowView: View {
                     save()
                 }
                 .buttonStyle(.borderedProminent)
+                .tint(selectedColorRGBA.color)
                 .keyboardShortcut(.defaultAction)
                 .disabled(!canSave)
             }
         }
         .padding(18)
-        .frame(minWidth: 330, idealWidth: 360, minHeight: 230, idealHeight: 245)
+        .frame(minWidth: 330, idealWidth: 360, minHeight: 220, idealHeight: 235)
         .navigationTitle(isEditing ? "Edit Task" : "New Task")
         .onAppear(perform: loadInitialValues)
     }
 
     private var editableTitleHeader: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            TextField(
-                isEditing ? "Task Name" : "New Task",
-                text: $name,
-                prompt: Text(isEditing ? "Task Name" : "New Task")
-            )
-            .textFieldStyle(.plain)
-            .font(.title2.weight(.semibold))
-            .focused($isTitleFocused)
-            .accessibilityLabel("Task Name")
-
-            Rectangle()
-                .fill(isTitleFocused ? Color.accentColor : Color.secondary.opacity(0.3))
-                .frame(height: isTitleFocused ? 1.5 : 1)
-                .animation(.easeInOut(duration: 0.15), value: isTitleFocused)
-        }
-    }
-
-    private func durationRow(title: String, text: Binding<String>) -> some View {
         HStack(spacing: 10) {
-            Text(title)
-                .font(.body)
+            Circle()
+                .fill(selectedColorRGBA.color)
+                .frame(width: 14, height: 14)
 
-            Spacer()
+            VStack(alignment: .leading, spacing: 4) {
+                TextField(
+                    isEditing ? "Task Name" : "New Task",
+                    text: $name,
+                    prompt: Text(isEditing ? "Task Name" : "New Task")
+                )
+                .textFieldStyle(.plain)
+                .font(.title2.weight(.semibold))
+                .focused($isTitleFocused)
+                .accessibilityLabel("Task Name")
 
-            TextField("25", text: text)
-                .textFieldStyle(.roundedBorder)
-                .multilineTextAlignment(.trailing)
-                .monospacedDigit()
-                .frame(width: 72)
-
-            Text("minutes")
-                .foregroundStyle(.secondary)
-                .font(.caption)
-                .frame(width: 50, alignment: .leading)
+                Rectangle()
+                    .fill(isTitleFocused ? selectedColorRGBA.color : Color.secondary.opacity(0.3))
+                    .frame(height: isTitleFocused ? 1.5 : 1)
+                    .animation(.easeInOut(duration: 0.15), value: isTitleFocused)
+            }
         }
     }
 
     private func loadInitialValues() {
         guard !hasLoaded else { return }
         hasLoaded = true
-        if case .edit(let id) = request,
-           let existing = coordinator.taskDescriptor(byID: id) {
-            name = existing.name
-            workMinutesText = "\(existing.workMinutes)"
-            restMinutesText = "\(existing.restMinutes)"
+        switch request {
+        case .create:
+            selectedColorRGBA = coordinator.nextDefaultTaskColor()
+        case .edit(let id):
+            if let existing = coordinator.taskDescriptor(byID: id) {
+                name = existing.name
+                selectedColorRGBA = existing.colorRGBA
+            }
         }
         isTitleFocused = true
     }
 
     private func save() {
-        guard let work = parsedWorkMinutes, let rest = parsedRestMinutes else { return }
+        guard canSave else { return }
         switch request {
         case .create:
-            coordinator.createTask(name: name, workMinutes: work, restMinutes: rest)
+            coordinator.createTask(name: name, colorRGBA: selectedColorRGBA)
         case .edit(let id):
-            coordinator.updateTask(id: id, name: name, workMinutes: work, restMinutes: rest)
+            coordinator.updateTask(id: id, name: name, colorRGBA: selectedColorRGBA)
         }
         dismiss()
     }

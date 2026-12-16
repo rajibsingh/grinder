@@ -19,10 +19,9 @@ enum MarkdownReportFormatter {
         timeFormatter.timeStyle = .short
 
         let dateHeading = dateFormatter.string(from: summary.date)
-        let focusCountLabel = summary.focusSessionCount == 1 ? "1 session" : "\(summary.focusSessionCount) sessions"
-        let skippedSuffix = summary.skippedRestCount > 0 ? " (\(summary.skippedRestCount) skipped)" : ""
+        let sessionCountLabel = summary.trackedSessionCount == 1 ? "1 session" : "\(summary.trackedSessionCount) sessions"
 
-        var summaryMetrics = "**Total Focus:** \(summary.formattedTotalFocus) (\(focusCountLabel)) · **Total Rest:** \(summary.formattedTotalRest)\(skippedSuffix)"
+        var summaryMetrics = "**Tracked Work:** \(summary.formattedTotalTracked) (\(sessionCountLabel))"
         if summary.manualBlockCount > 0 {
             let blockLabel = summary.manualBlockCount == 1 ? "1 block" : "\(summary.manualBlockCount) blocks"
             summaryMetrics += " · **Other Work:** \(summary.formattedTotalManual) (\(blockLabel))"
@@ -32,12 +31,12 @@ enum MarkdownReportFormatter {
         }
 
         var lines: [String] = [
-            "# Focus Report — \(dateHeading)",
+            "# Daily Report — \(dateHeading)",
             "",
             summaryMetrics,
             "",
-            "| Time | Task | Type | Duration | Status | Notes |",
-            "| --- | --- | --- | --- | --- | --- |"
+            "| Time | Task | Type | Duration | Notes |",
+            "| --- | --- | --- | --- | --- |"
         ]
 
         for entry in summary.entries {
@@ -47,12 +46,11 @@ enum MarkdownReportFormatter {
                 let end = timeFormatter.string(from: session.endedAt)
                 let timeCell = start == end ? start : "\(start) – \(end)"
                 let taskCell = escapeCell(session.taskNameSnapshot)
-                let typeCell = session.phase.displayTitle
+                let typeCell = session.isLegacyRest ? "Legacy Rest" : "Tracked"
                 let durationCell = DurationFormatter.humanReadable(seconds: session.durationSeconds)
-                let statusCell = statusLabel(for: session)
                 let notesCell = escapeCell(combinedNotes(for: session, timeFormatter: timeFormatter))
 
-                lines.append("| \(timeCell) | \(taskCell) | \(typeCell) | \(durationCell) | \(statusCell) | \(notesCell) |")
+                lines.append("| \(timeCell) | \(taskCell) | \(typeCell) | \(durationCell) | \(notesCell) |")
 
             case .manualBlock(let block):
                 let start = timeFormatter.string(from: block.startedAt)
@@ -61,7 +59,7 @@ enum MarkdownReportFormatter {
                 let taskCell = escapeCell(block.title)
                 let durationCell = DurationFormatter.humanReadable(seconds: block.durationSeconds)
 
-                lines.append("| \(timeCell) | \(taskCell) | Manual | \(durationCell) | Logged |  |")
+                lines.append("| \(timeCell) | \(taskCell) | Manual | \(durationCell) |  |")
             }
         }
 
@@ -94,16 +92,6 @@ enum MarkdownReportFormatter {
         case (true, nil):
             return ""
         }
-    }
-
-    private static func statusLabel(for session: FocusSessionRecord) -> String {
-        if session.wasSkipped {
-            return "Skipped"
-        }
-        if session.wasEndedEarly {
-            return "Partial"
-        }
-        return "Completed"
     }
 
     private static func escapeCell(_ value: String) -> String {

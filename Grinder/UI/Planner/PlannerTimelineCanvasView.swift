@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Full 24-hour (12:00 AM – 12:00 AM) interactive timeline canvas supporting:
-/// - Pomodoro blocks (Focus + attached Short Rest, separate Long Breaks, pause bands, live projections)
+/// - Tracked Task blocks (per-task color, inline pause bands, live growth, edge resize, edit notes/task, delete)
 /// - Drag-to-create manual blocks (5-min snap, clamped, no overlap)
 /// - Resize, move, inline edit, delete, and floating copy-snap placement (`⌘C`/`⌘V`, right-click, icon, `⌥`-drag)
 /// - Live current-time indicator line
@@ -13,10 +13,9 @@ struct PlannerTimelineCanvasView: View {
     let dayStart: Date
     let dayEnd: Date
     let now: Date
-    let pomodoroBlocks: [PlannerPomodoroBlock]
+    let trackedBlocks: [PlannerTrackedBlock]
     let manualBlocks: [ManualTimeBlockRecord]
-    let focusColor: Color
-    let restColor: Color
+    let tasks: [TaskDescriptor]
     let pauseColor: Color
     @Binding var selectedBlockID: UUID?
     @Binding var editingBlockID: UUID?
@@ -29,12 +28,18 @@ struct PlannerTimelineCanvasView: View {
     let onUpdateManualBlockRange: (_ id: UUID, _ start: Date, _ end: Date) -> Void
     let onDeleteManualBlock: (_ id: UUID) -> Void
     let onCommitCopiedBlock: (_ title: String, _ start: Date, _ end: Date) -> Void
+    let onUpdateTrackedSession: (_ id: UUID, _ task: TaskDescriptor?, _ notes: String) -> Void
+    let onUpdateTrackedSessionRange: (_ id: UUID, _ start: Date, _ end: Date) -> Void
+    let onDeleteTrackedSession: (_ id: UUID) -> Void
 
     @State private var creationAnchorDate: Date?
     @State private var creationPreviewRange: TimeRange?
 
-    @State private var activeEditBlockID: UUID?
-    @State private var activeEditPreviewRange: TimeRange?
+    @State private var activeManualEditID: UUID?
+    @State private var activeManualEditRange: TimeRange?
+
+    @State private var activeTrackedResizeID: UUID?
+    @State private var activeTrackedResizeRange: TimeRange?
 
     @State private var floatingCursorY: CGFloat?
     @State private var optionDragCopySource: ManualTimeBlockRecord?
@@ -47,13 +52,20 @@ struct PlannerTimelineCanvasView: View {
     }()
 
     private var allOccupiedRanges: [TimeRange] {
-        pomodoroBlocks.map(\.timeRange) + manualBlocks.map { TimeRange(start: $0.startedAt, end: $0.endedAt) }
+        trackedBlocks.map(\.timeRange) + manualBlocks.map { TimeRange(start: $0.startedAt, end: $0.endedAt) }
     }
 
     private func occupiedRanges(excludingManualID excludedID: UUID) -> [TimeRange] {
-        pomodoroBlocks.map(\.timeRange) + manualBlocks
+        trackedBlocks.map(\.timeRange) + manualBlocks
             .filter { $0.id != excludedID }
             .map { TimeRange(start: $0.startedAt, end: $0.endedAt) }
+    }
+
+    private func occupiedRanges(excludingSessionID excludedID: UUID) -> [TimeRange] {
+        trackedBlocks
+            .filter { $0.sessionID != excludedID }
+            .map(\.timeRange)
+            + manualBlocks.map { TimeRange(start: $0.startedAt, end: $0.endedAt) }
     }
 
     var body: some View {
@@ -63,7 +75,7 @@ struct PlannerTimelineCanvasView: View {
             ZStack(alignment: .topLeading) {
                 hourGridLines
                 creationBackgroundLayer
-                pomodoroBlocksLayer
+                trackedBlocksLayer
                 manualBlocksLayer
                 creationPreviewLayer
                 currentTimeIndicator
@@ -196,18 +208,59 @@ struct PlannerTimelineCanvasView: View {
         }
     }
 
-    // MARK: - Pomodoro & Manual Block Layers
+    // MARK: - Tracked & Manual Block Layers
 
-    private var pomodoroBlocksLayer: some View {
-        ForEach(pomodoroBlocks) { block in
-            let topY = yPosition(for: block.start)
-            let height = max(8, yPosition(for: block.end) - topY)
+    private var trackedBlocksLayer: some View {
+        ForEach(trackedBlocks) { block in
+            let effectiveRange: TimeRange = (
+                block.sessionID != nil && activeTrackedResizeID == block.sessionID
+                    ? activeTrackedResizeRange
+                    : nil
+            ) ?? block.timeRange
+            let topY = yPosition(for: effectiveRange.start)
+            let height = max(8, yPosition(for: effectiveRange.end) - topY)
+
             PomodoroBlockView(
                 block: block,
-                focusColor: focusColor,
-                restColor: restColor,
+                displayRange: effectiveRange,
+                tasks: tasks,
                 pauseColor: pauseColor,
-                blockHeight: height
+                blockHeight: height,
+                onSaveEdits: { updatedTask, updatedNotes in
+                    if let sessionID = block.sessionID {
+                        onUpdateTrackedSession(sessionID, updatedTask, updatedNotes)
+                    }
+                },
+                onDelete: {
+                    if let sessionID = block.sessionID {
+                        onDeleteTrackedSession(sessionID)
+                    }
+                },
+                onResizeChanged: { edge, targetY in
+                    guard let sessionID = block.sessionID else { return }
+                    let targetDate = date(forY: targetY)
+                    let occupied = occupiedRanges(excludingSessionID: sessionID)
+                    let resolved = PlannerCollisionResolver.clampedResizeRange(
+                        original: block.timeRange,
+                        edge: edge,
+                        target: targetDate,
+                        occupied: occupied,
+                        dayStart: dayStart,
+                        dayEnd: dayEnd,
+                        minimumDuration: PlannerCollisionResolver.minimumTrackedResizeDuration
+                    )
+                    activeTrackedResizeID = sessionID
+                    activeTrackedResizeRange = resolved
+                },
+                onResizeEnded: { _, _ in
+                    if let sessionID = block.sessionID,
+                       activeTrackedResizeID == sessionID,
+                       let resolved = activeTrackedResizeRange {
+                        onUpdateTrackedSessionRange(sessionID, resolved.start, resolved.end)
+                    }
+                    activeTrackedResizeID = nil
+                    activeTrackedResizeRange = nil
+                }
             )
             .padding(.horizontal, 4)
             .offset(y: topY)
@@ -216,7 +269,7 @@ struct PlannerTimelineCanvasView: View {
 
     private var manualBlocksLayer: some View {
         ForEach(manualBlocks) { block in
-            let effectiveRange: TimeRange = (activeEditBlockID == block.id ? activeEditPreviewRange : nil)
+            let effectiveRange: TimeRange = (activeManualEditID == block.id ? activeManualEditRange : nil)
                 ?? TimeRange(start: block.startedAt, end: block.endedAt)
             let topY = yPosition(for: effectiveRange.start)
             let height = max(12, yPosition(for: effectiveRange.end) - topY)
@@ -274,8 +327,8 @@ struct PlannerTimelineCanvasView: View {
                             dayStart: dayStart,
                             dayEnd: dayEnd
                         ) {
-                            activeEditBlockID = block.id
-                            activeEditPreviewRange = resolved
+                            activeManualEditID = block.id
+                            activeManualEditRange = resolved
                         }
                     }
                 },
@@ -293,10 +346,10 @@ struct PlannerTimelineCanvasView: View {
                         }
                         optionDragCopySource = nil
                         floatingCursorY = nil
-                    } else if activeEditBlockID == block.id, let resolved = activeEditPreviewRange {
+                    } else if activeManualEditID == block.id, let resolved = activeManualEditRange {
                         onUpdateManualBlockRange(block.id, resolved.start, resolved.end)
-                        activeEditBlockID = nil
-                        activeEditPreviewRange = nil
+                        activeManualEditID = nil
+                        activeManualEditRange = nil
                     }
                 },
                 onResizeChanged: { edge, targetY in
@@ -310,15 +363,15 @@ struct PlannerTimelineCanvasView: View {
                         dayStart: dayStart,
                         dayEnd: dayEnd
                     )
-                    activeEditBlockID = block.id
-                    activeEditPreviewRange = resolved
+                    activeManualEditID = block.id
+                    activeManualEditRange = resolved
                 },
                 onResizeEnded: { _, _ in
-                    if activeEditBlockID == block.id, let resolved = activeEditPreviewRange {
+                    if activeManualEditID == block.id, let resolved = activeManualEditRange {
                         onUpdateManualBlockRange(block.id, resolved.start, resolved.end)
                     }
-                    activeEditBlockID = nil
-                    activeEditPreviewRange = nil
+                    activeManualEditID = nil
+                    activeManualEditRange = nil
                 }
             )
             .padding(.horizontal, 4)

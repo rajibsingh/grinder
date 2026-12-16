@@ -23,37 +23,40 @@ final class TaskRepository {
         return (try? modelContext.fetch(descriptor))?.first
     }
 
+    func nextDefaultColor(preferredFirst: RGBAColor = .defaultFocusBlue) -> RGBAColor {
+        let existingColors = fetchAll().map(\.colorRGBA)
+        return RGBAColor.nextDistinctTaskColor(existing: existingColors, preferredFirst: preferredFirst)
+    }
+
     @discardableResult
-    func seedDefaultTaskIfNeeded() -> [PomodoroTask] {
+    func seedDefaultTaskIfNeeded(defaultColor: RGBAColor = .defaultFocusBlue) -> [PomodoroTask] {
         let existing = fetchAll()
         if !existing.isEmpty {
             return existing
         }
-        let defaultTask = PomodoroTask(name: "Focus", workMinutes: 25, restMinutes: 5)
+        let defaultTask = PomodoroTask(name: "Focus", colorRGBA: defaultColor)
         modelContext.insert(defaultTask)
         saveContext()
         return [defaultTask]
     }
 
     @discardableResult
-    func create(name: String, workMinutes: Int, restMinutes: Int) -> PomodoroTask {
+    func create(name: String, colorRGBA: RGBAColor) -> PomodoroTask {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let task = PomodoroTask(
             name: trimmed.isEmpty ? "Untitled" : trimmed,
-            workMinutes: max(1, workMinutes),
-            restMinutes: max(1, restMinutes)
+            colorRGBA: colorRGBA
         )
         modelContext.insert(task)
         saveContext()
         return task
     }
 
-    func update(id: UUID, name: String, workMinutes: Int, restMinutes: Int) -> PomodoroTask? {
+    func update(id: UUID, name: String, colorRGBA: RGBAColor) -> PomodoroTask? {
         guard let task = task(byID: id) else { return nil }
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         task.name = trimmed.isEmpty ? task.name : trimmed
-        task.workMinutes = max(1, workMinutes)
-        task.restMinutes = max(1, restMinutes)
+        task.colorRGBA = colorRGBA
         saveContext()
         return task
     }

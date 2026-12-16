@@ -1,11 +1,18 @@
 import SwiftUI
 
-/// Read-only popover displaying recorded or live Pomodoro session metadata when clicking a Planner block.
+/// Editable popover for completed tracked sessions (edit notes, reassign task, delete)
+/// and live details view for an actively running session.
 struct PomodoroSessionInspectorPopover: View {
-    let block: PlannerPomodoroBlock
-    let focusColor: Color
-    let restColor: Color
+    let block: PlannerTrackedBlock
+    let tasks: [TaskDescriptor]
     let pauseColor: Color
+    let onSave: (_ task: TaskDescriptor?, _ notes: String) -> Void
+    let onDelete: () -> Void
+    let onDismiss: () -> Void
+
+    @State private var selectedTaskID: UUID?
+    @State private var draftNotes: String = ""
+    @State private var hasLoaded = false
 
     private static let timeFormatter: DateFormatter = {
         let formatter = DateFormatter()
@@ -14,177 +21,191 @@ struct PomodoroSessionInspectorPopover: View {
         return formatter
     }()
 
+    private var selectedTask: TaskDescriptor? {
+        guard let selectedTaskID else { return nil }
+        return tasks.first { $0.id == selectedTaskID }
+    }
+
+    private var accentColor: Color {
+        selectedTask?.color ?? block.colorRGBA.color
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             header
 
             Divider()
 
-            VStack(alignment: .leading, spacing: 8) {
-                if let focus = block.focusSession {
-                    phaseDetailRow(
-                        title: "Focus",
-                        color: focusColor,
-                        range: timeRange(focus.startedAt, focus.endedAt),
-                        duration: DurationFormatter.humanReadable(seconds: focus.durationSeconds),
-                        badge: focus.wasEndedEarly ? "Partial" : nil
-                    )
-                    pauseRows(for: focus.pauseIntervals)
-                }
+            timeDetailsSection
 
-                if let rest = block.shortRestSession {
-                    phaseDetailRow(
-                        title: "Short Rest",
-                        color: restColor,
-                        range: timeRange(rest.startedAt, rest.endedAt),
-                        duration: rest.wasSkipped && rest.durationSeconds == 0
-                            ? "Skipped"
-                            : DurationFormatter.humanReadable(seconds: rest.durationSeconds),
-                        badge: rest.wasSkipped ? "Skipped" : nil
-                    )
-                    pauseRows(for: rest.pauseIntervals)
-                }
-
-                if let longBreak = block.longBreakSession {
-                    phaseDetailRow(
-                        title: "Long Break",
-                        color: restColor,
-                        range: timeRange(longBreak.startedAt, longBreak.endedAt),
-                        duration: longBreak.wasSkipped && longBreak.durationSeconds == 0
-                            ? "Skipped"
-                            : DurationFormatter.humanReadable(seconds: longBreak.durationSeconds),
-                        badge: longBreak.wasSkipped ? "Skipped" : nil
-                    )
-                    pauseRows(for: longBreak.pauseIntervals)
-                }
-
-                if let live = block.liveProjection {
-                    phaseDetailRow(
-                        title: live.phase.displayTitle + (live.isPaused ? " (Paused)" : " (Live)"),
-                        color: live.phase.isFocus ? focusColor : restColor,
-                        range: timeRange(live.startedAt, live.projectedFullEnd),
-                        duration: "Projected",
-                        badge: live.isPaused ? "Paused" : "Active"
-                    )
-                    pauseRows(for: live.pauseIntervals)
-                }
+            if block.isLive {
+                liveNotesSection
+            } else {
+                editableSection
             }
-
-            if let notes = combinedNotes, !notes.isEmpty {
-                Divider()
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Notes")
-                        .font(.caption2)
-                        .fontWeight(.semibold)
-                        .foregroundStyle(.secondary)
-                    Text(notes)
-                        .font(.caption)
-                        .foregroundStyle(.primary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-
-            Divider()
-
-            Text("Read-only in Planner · Edit notes in Reports")
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
         }
         .padding(12)
-        .frame(width: 268)
+        .frame(width: 280)
+        .onAppear {
+            guard !hasLoaded else { return }
+            hasLoaded = true
+            selectedTaskID = block.taskID
+            draftNotes = block.session?.notes ?? block.liveBlock?.notes ?? ""
+        }
     }
 
     private var header: some View {
         HStack(spacing: 8) {
             Circle()
-                .fill(block.isLongBreak ? restColor : focusColor)
+                .fill(accentColor)
                 .frame(width: 9, height: 9)
 
-            Text(block.taskName)
+            Text(selectedTask?.name ?? block.taskName)
                 .font(.headline)
                 .lineLimit(2)
 
             Spacer(minLength: 4)
 
             if block.isLive {
-                Text(block.isPaused ? "Paused" : "Live")
+                Text(block.isPaused ? "Paused" : "Tracking")
                     .font(.caption2)
                     .fontWeight(.semibold)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
                     .background(
                         Capsule()
-                            .fill((block.isPaused ? pauseColor : focusColor).opacity(0.18))
+                            .fill((block.isPaused ? pauseColor : accentColor).opacity(0.18))
                     )
-                    .foregroundStyle(block.isPaused ? pauseColor : focusColor)
+                    .foregroundStyle(block.isPaused ? pauseColor : accentColor)
             }
         }
     }
 
-    private func phaseDetailRow(
-        title: String,
-        color: Color,
-        range: String,
-        duration: String,
-        badge: String?
-    ) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            RoundedRectangle(cornerRadius: 2, style: .continuous)
-                .fill(color)
-                .frame(width: 3, height: 12)
-                .alignmentGuide(.firstTextBaseline) { d in d[.bottom] - 2 }
-
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 5) {
-                    Text(title)
-                        .font(.caption)
-                        .fontWeight(.semibold)
-                    if let badge {
-                        Text(badge)
-                            .font(.caption2)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(Capsule().fill(Color.secondary.opacity(0.16)))
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                Text(range)
-                    .font(.caption2)
+    private var timeDetailsSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(timeRange(block.start, block.end))
+                    .font(.caption)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
+
+                Spacer()
+
+                if let session = block.session {
+                    Text(DurationFormatter.humanReadable(seconds: session.durationSeconds))
+                        .font(.caption)
+                        .fontWeight(.semibold)
+                        .monospacedDigit()
+                } else {
+                    let secs = max(0, Int(block.end.timeIntervalSince(block.start)))
+                    Text(DurationFormatter.humanReadable(seconds: secs))
+                        .font(.caption)
+                        .fontWeight(.semibold)
+                        .monospacedDigit()
+                }
             }
 
-            Spacer()
-
-            Text(duration)
-                .font(.caption)
-                .fontWeight(.medium)
-                .monospacedDigit()
+            let pauses = block.session?.pauseIntervals ?? block.liveBlock?.pauseIntervals ?? []
+            if let summary = MarkdownReportFormatter.pauseSummaryText(for: pauses, timeFormatter: Self.timeFormatter) {
+                Label(summary, systemImage: "pause.circle.fill")
+                    .font(.caption2)
+                    .foregroundStyle(pauseColor)
+            }
         }
     }
 
     @ViewBuilder
-    private func pauseRows(for intervals: [PauseInterval]) -> some View {
-        if let summary = MarkdownReportFormatter.pauseSummaryText(for: intervals, timeFormatter: Self.timeFormatter) {
-            Label(summary, systemImage: "pause.circle.fill")
-                .font(.caption2)
-                .foregroundStyle(pauseColor)
-                .padding(.leading, 9)
+    private var liveNotesSection: some View {
+        if let notes = block.liveBlock?.notes, !notes.isEmpty {
+            Divider()
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Notes")
+                    .font(.caption2)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(.secondary)
+                Text(notes)
+                    .font(.caption)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
+        Divider()
+        Text("Live session · Edit notes in the Timer pane or stop to adjust.")
+            .font(.caption2)
+            .foregroundStyle(.tertiary)
     }
 
-    private var combinedNotes: String? {
-        let candidates = [
-            block.focusSession?.notes,
-            block.shortRestSession?.notes,
-            block.longBreakSession?.notes,
-            block.liveProjection?.notes
-        ]
-        .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
-        .filter { !$0.isEmpty }
+    private var editableSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if !tasks.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Task")
+                        .font(.caption2)
+                        .fontWeight(.semibold)
+                        .foregroundStyle(.secondary)
 
-        guard !candidates.isEmpty else { return nil }
-        return candidates.joined(separator: "\n")
+                    Picker("Task", selection: $selectedTaskID) {
+                        if selectedTaskID == nil {
+                            Text(block.taskName).tag(UUID?.none)
+                        }
+                        ForEach(tasks) { task in
+                            HStack(spacing: 6) {
+                                Text(task.name)
+                            }
+                            .tag(UUID?.some(task.id))
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Session Notes")
+                    .font(.caption2)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(.secondary)
+
+                TextEditor(text: $draftNotes)
+                    .font(.callout)
+                    .frame(height: 76)
+                    .padding(4)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(Color(nsColor: .textBackgroundColor))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .strokeBorder(.separator, lineWidth: 0.75)
+                    )
+            }
+
+            HStack {
+                Button(role: .destructive) {
+                    onDelete()
+                    onDismiss()
+                } label: {
+                    Label("Delete", systemImage: "trash")
+                        .font(.caption)
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(.red)
+
+                Spacer()
+
+                Button("Cancel") {
+                    onDismiss()
+                }
+                .controlSize(.small)
+
+                Button("Save") {
+                    onSave(selectedTask, draftNotes)
+                    onDismiss()
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(accentColor)
+                .controlSize(.small)
+            }
+        }
     }
 
     private func timeRange(_ start: Date, _ end: Date) -> String {

@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Full-fledged 24-hour Today Planner window with live clock indicator, auto-scroll to now,
-/// unified Pomodoro blocks, and interactive manual time-blocking.
+/// editable per-task tracked blocks, interactive manual time-blocking, and 1-minute collision prompt.
 struct PlannerWindowView: View {
     let coordinator: AppCoordinator
 
@@ -28,11 +28,11 @@ struct PlannerWindowView: View {
             // Observe live revisions and timer state changes cleanly.
             let _ = coordinator.sessionsRevision
             let _ = coordinator.manualBlocksRevision
-            let _ = coordinator.timerEngine.phase
+            let _ = coordinator.tasks
             let _ = coordinator.timerEngine.runState
-            let _ = coordinator.timerEngine.remainingSeconds
+            let _ = coordinator.timerEngine.elapsedSeconds
 
-            let pomodoroBlocks = coordinator.plannerPomodoroBlocks(forDay: now, now: now, calendar: calendar)
+            let trackedBlocks = coordinator.plannerTrackedBlocks(forDay: now, now: now, calendar: calendar)
             let manualBlocks = coordinator.manualBlocks(onDay: now, calendar: calendar)
 
             ScrollViewReader { proxy in
@@ -40,6 +40,18 @@ struct PlannerWindowView: View {
                     headerBar(now: now, onJumpToNow: {
                         scrollToCurrentTime(proxy: proxy, now: now, animated: true)
                     })
+
+                    if let prompt = coordinator.pendingCollisionPrompt {
+                        ScheduledBlockCollisionBanner(
+                            prompt: prompt,
+                            pauseColor: coordinator.preferences.pauseColor,
+                            onStopAndLog: { coordinator.resolveCollisionStopAndLog() },
+                            onPushForward: { coordinator.resolveCollisionKeepTrackingAndPush(at: now) },
+                            onDeleteBlock: { coordinator.resolveCollisionDeleteScheduledBlock() }
+                        )
+                        .padding(.horizontal, 14)
+                        .padding(.bottom, 10)
+                    }
 
                     if floatingCopySource != nil {
                         floatingCopyBanner
@@ -52,10 +64,9 @@ struct PlannerWindowView: View {
                             dayStart: dayStart,
                             dayEnd: dayEnd,
                             now: now,
-                            pomodoroBlocks: pomodoroBlocks,
+                            trackedBlocks: trackedBlocks,
                             manualBlocks: manualBlocks,
-                            focusColor: coordinator.preferences.focusColor,
-                            restColor: coordinator.preferences.restColor,
+                            tasks: coordinator.tasks,
                             pauseColor: coordinator.preferences.pauseColor,
                             selectedBlockID: $selectedBlockID,
                             editingBlockID: $editingBlockID,
@@ -77,6 +88,15 @@ struct PlannerWindowView: View {
                             onCommitCopiedBlock: { title, start, end in
                                 let created = coordinator.createManualBlock(title: title, startedAt: start, endedAt: end)
                                 selectedBlockID = created.id
+                            },
+                            onUpdateTrackedSession: { id, task, notes in
+                                coordinator.updateTrackedSession(id: id, task: task, notes: notes)
+                            },
+                            onUpdateTrackedSessionRange: { id, start, end in
+                                coordinator.updateTrackedSessionTimeRange(id: id, startedAt: start, endedAt: end)
+                            },
+                            onDeleteTrackedSession: { id in
+                                coordinator.deleteSession(id: id)
                             }
                         )
                     }
@@ -89,7 +109,7 @@ struct PlannerWindowView: View {
                         }
                     }
                     .onChange(of: context.date) { _, updatedDate in
-                        coordinator.syncPausedStretchCollisionsIfNeeded(at: updatedDate)
+                        coordinator.evaluateScheduledBlockCollisions(at: updatedDate)
                     }
                 }
             }
@@ -122,8 +142,7 @@ struct PlannerWindowView: View {
             }
 
             HStack(spacing: 12) {
-                legendDot(color: coordinator.preferences.focusColor, label: "Focus")
-                legendDot(color: coordinator.preferences.restColor, label: "Rest")
+                legendDot(color: coordinator.preferences.defaultTaskColor, label: "Task Color")
                 legendDot(color: coordinator.preferences.pauseColor, label: "Paused")
                 HStack(spacing: 4) {
                     RoundedRectangle(cornerRadius: 2, style: .continuous)

@@ -1,5 +1,6 @@
 import SwiftUI
 
+/// Read-only Daily Report window (editing and deleting of blocks is done in the Planner View).
 struct DayReportWindowView: View {
     let coordinator: AppCoordinator
     let date: Date
@@ -14,9 +15,9 @@ struct DayReportWindowView: View {
     }()
 
     private var summary: DailyReportSummary {
-        // Observe live insertions, edits, and deletions across both sessions and manual blocks.
         _ = coordinator.sessionsRevision
         _ = coordinator.manualBlocksRevision
+        _ = coordinator.tasks
         return coordinator.dayReport(for: date)
     }
 
@@ -27,14 +28,9 @@ struct DayReportWindowView: View {
         return Self.dateHeaderFormatter.string(from: date)
     }
 
-    private var focusSubtitle: String? {
+    private var trackedSubtitle: String? {
         guard summary.totalPausedSeconds > 0 else { return nil }
         return "Paused \(summary.formattedTotalPaused)"
-    }
-
-    private var restSubtitle: String? {
-        guard summary.skippedRestCount > 0 else { return nil }
-        return "\(summary.skippedRestCount) skipped"
     }
 
     private var manualSubtitle: String? {
@@ -43,7 +39,8 @@ struct DayReportWindowView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let tasksByID = coordinator.tasksByID
+        return VStack(alignment: .leading, spacing: 0) {
             headerView
             Divider()
 
@@ -56,30 +53,30 @@ struct DayReportWindowView: View {
                         case .session(let session):
                             SessionRowView(
                                 session: session,
-                                focusColor: coordinator.preferences.focusColor,
-                                restColor: coordinator.preferences.restColor,
-                                pauseColor: coordinator.preferences.pauseColor,
-                                onUpdateNotes: { updatedNotes in
-                                    coordinator.updateSessionNotes(id: session.id, notes: updatedNotes)
-                                },
-                                onDelete: { coordinator.deleteSession(id: session.id) }
+                                taskColor: session.resolvedColor(tasksByID: tasksByID),
+                                pauseColor: coordinator.preferences.pauseColor
                             )
 
                         case .manualBlock(let block):
-                            ManualBlockReportRowView(
-                                block: block,
-                                onUpdateTitle: { updatedTitle in
-                                    coordinator.updateManualBlockTitle(id: block.id, title: updatedTitle)
-                                },
-                                onDelete: { coordinator.deleteManualBlock(id: block.id) }
-                            )
+                            ManualBlockReportRowView(block: block)
                         }
                     }
                 }
                 .listStyle(.inset)
             }
+
+            Divider()
+
+            HStack {
+                Text("Reports are read-only · Edit or delete blocks in the Planner View.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                Spacer()
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
         }
-        .frame(minWidth: 500, idealWidth: 560, minHeight: 360, idealHeight: 480)
+        .frame(minWidth: 460, idealWidth: 520, minHeight: 360, idealHeight: 480)
         .navigationTitle(titleText)
         .sheet(isPresented: $isExportSheetPresented) {
             MarkdownExportSheet(
@@ -110,27 +107,19 @@ struct DayReportWindowView: View {
 
             HStack(spacing: 10) {
                 SummaryMetricCard(
-                    title: "Total Focus",
-                    value: summary.formattedTotalFocus,
-                    subtitle: focusSubtitle,
+                    title: "Tracked Work",
+                    value: summary.formattedTotalTracked,
+                    subtitle: trackedSubtitle,
                     icon: "clock.fill",
-                    tint: coordinator.preferences.focusColor
+                    tint: coordinator.preferences.defaultTaskColor
                 )
 
                 SummaryMetricCard(
                     title: "Sessions",
-                    value: "\(summary.focusSessionCount)",
+                    value: "\(summary.trackedSessionCount)",
                     subtitle: nil,
                     icon: "checkmark.circle.fill",
-                    tint: coordinator.preferences.focusColor
-                )
-
-                SummaryMetricCard(
-                    title: "Total Rest",
-                    value: summary.formattedTotalRest,
-                    subtitle: restSubtitle,
-                    icon: "cup.and.saucer.fill",
-                    tint: coordinator.preferences.restColor
+                    tint: coordinator.preferences.defaultTaskColor
                 )
 
                 SummaryMetricCard(
@@ -153,7 +142,7 @@ struct DayReportWindowView: View {
             Text("No Activity Recorded")
                 .font(.headline)
                 .foregroundStyle(.secondary)
-            Text("Completed focus, rest periods, and elapsed manual blocks for this day will appear here in chronological order.")
+            Text("Tracked sessions and elapsed manual blocks for this day will appear here in chronological order.")
                 .font(.caption)
                 .foregroundStyle(.tertiary)
                 .multilineTextAlignment(.center)

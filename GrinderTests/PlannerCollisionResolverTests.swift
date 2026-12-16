@@ -10,8 +10,8 @@ struct PlannerCollisionResolverTests {
         return cal
     }()
 
-    private func date(hour: Int, minute: Int = 0, day: Int = 16) -> Date {
-        calendar.date(from: DateComponents(year: 2026, month: 12, day: day, hour: hour, minute: minute))!
+    private func date(hour: Int, minute: Int = 0, second: Int = 0, day: Int = 16) -> Date {
+        calendar.date(from: DateComponents(year: 2026, month: 12, day: day, hour: hour, minute: minute, second: second))!
     }
 
     private var dayStart: Date { date(hour: 0, minute: 0, day: 16) }
@@ -24,7 +24,6 @@ struct PlannerCollisionResolverTests {
             TimeRange(start: date(hour: 10, minute: 0), end: date(hour: 10, minute: 30))
         ]
 
-        // Starting inside an occupied block is rejected.
         let rejected = PlannerCollisionResolver.clampedCreationRange(
             anchor: date(hour: 9, minute: 15),
             current: date(hour: 9, minute: 45),
@@ -34,7 +33,6 @@ struct PlannerCollisionResolverTests {
         )
         #expect(rejected == nil)
 
-        // Dragging from 9:33 past 10:15 snaps to 9:35 and clamps cleanly at 10:00.
         let clamped = PlannerCollisionResolver.clampedCreationRange(
             anchor: date(hour: 9, minute: 33),
             current: date(hour: 10, minute: 15),
@@ -44,7 +42,6 @@ struct PlannerCollisionResolverTests {
         )
         #expect(clamped == TimeRange(start: date(hour: 9, minute: 35), end: date(hour: 10, minute: 0)))
 
-        // Tiny drag expands to 5-minute minimum duration.
         let minimum = PlannerCollisionResolver.clampedCreationRange(
             anchor: date(hour: 11, minute: 1),
             current: date(hour: 11, minute: 2),
@@ -55,7 +52,7 @@ struct PlannerCollisionResolverTests {
         #expect(minimum == TimeRange(start: date(hour: 11, minute: 0), end: date(hour: 11, minute: 5)))
     }
 
-    @Test("Resizing clamps strictly against neighboring blocks and enforces 5-minute minimum")
+    @Test("Resizing clamps strictly against neighboring blocks for both manual and tracked blocks")
     func resizeClamping() {
         let original = TimeRange(start: date(hour: 10, minute: 0), end: date(hour: 10, minute: 30))
         let occupied = [
@@ -83,27 +80,26 @@ struct PlannerCollisionResolverTests {
         )
         #expect(resizedBottom == TimeRange(start: date(hour: 10, minute: 0), end: date(hour: 10, minute: 45)))
 
-        let clampedMin = PlannerCollisionResolver.clampedResizeRange(
+        let trackedMin = PlannerCollisionResolver.clampedResizeRange(
             original: original,
             edge: .bottom,
             target: date(hour: 9, minute: 50),
             occupied: occupied,
             dayStart: dayStart,
-            dayEnd: dayEnd
+            dayEnd: dayEnd,
+            minimumDuration: PlannerCollisionResolver.minimumTrackedResizeDuration
         )
-        #expect(clampedMin == TimeRange(start: date(hour: 10, minute: 0), end: date(hour: 10, minute: 5)))
+        #expect(trackedMin == TimeRange(start: date(hour: 10, minute: 0), end: date(hour: 10, minute: 1)))
     }
 
     @Test("Floating copy requires a suitably sized open gap to snap")
     func floatingCopySnapPlacement() {
         let occupied = [
             TimeRange(start: date(hour: 9, minute: 0), end: date(hour: 9, minute: 30)),
-            // Only a 20-minute gap from 9:30 to 9:50
             TimeRange(start: date(hour: 9, minute: 50), end: date(hour: 10, minute: 20))
         ]
         let copyDuration: TimeInterval = 30 * 60
 
-        // Hovering inside an occupied block -> nil
         #expect(
             PlannerCollisionResolver.floatingSnapRange(
                 duration: copyDuration,
@@ -114,7 +110,6 @@ struct PlannerCollisionResolverTests {
             ) == nil
         )
 
-        // Hovering inside the 20-minute gap for a 30-minute copy -> nil
         #expect(
             PlannerCollisionResolver.floatingSnapRange(
                 duration: copyDuration,
@@ -125,7 +120,6 @@ struct PlannerCollisionResolverTests {
             ) == nil
         )
 
-        // Hovering inside open space after 10:20 -> snaps cleanly to 5-minute grid without overlap
         let snapped = PlannerCollisionResolver.floatingSnapRange(
             duration: copyDuration,
             cursorTime: date(hour: 10, minute: 30),
@@ -136,8 +130,52 @@ struct PlannerCollisionResolverTests {
         #expect(snapped == TimeRange(start: date(hour: 10, minute: 20), end: date(hour: 10, minute: 50)))
     }
 
-    @Test("Pomodoro collision immediately pushes colliding manual blocks forward and cascades")
-    func pomodoroPushAndCascade() {
+    @Test("Upcoming collision prompt triggers exactly 1 minute before scheduled block start and skips approved blocks")
+    func upcomingCollisionDetectionOneMinuteBefore() {
+        let earlierBlock = ManualTimeBlockRecord(
+            id: UUID(),
+            title: "Earlier Standup",
+            startedAt: date(hour: 9, minute: 0),
+            endedAt: date(hour: 9, minute: 30)
+        )
+        let upcomingBlock = ManualTimeBlockRecord(
+            id: UUID(),
+            title: "1:1 Meeting",
+            startedAt: date(hour: 10, minute: 0),
+            endedAt: date(hour: 10, minute: 30)
+        )
+        let liveStart = date(hour: 9, minute: 35)
+
+        // 2 minutes before -> not triggered yet
+        let tooEarly = PlannerCollisionResolver.upcomingCollisionBlock(
+            liveStart: liveStart,
+            now: date(hour: 9, minute: 58),
+            manualBlocks: [earlierBlock, upcomingBlock],
+            approvedPushBlockIDs: []
+        )
+        #expect(tooEarly == nil)
+
+        // Exactly 1 minute before (9:59:00) -> triggers for 1:1 Meeting
+        let triggered = PlannerCollisionResolver.upcomingCollisionBlock(
+            liveStart: liveStart,
+            now: date(hour: 9, minute: 59),
+            manualBlocks: [earlierBlock, upcomingBlock],
+            approvedPushBlockIDs: []
+        )
+        #expect(triggered?.id == upcomingBlock.id)
+
+        // Once approved to push -> no longer re-prompts
+        let suppressed = PlannerCollisionResolver.upcomingCollisionBlock(
+            liveStart: liveStart,
+            now: date(hour: 10, minute: 2),
+            manualBlocks: [earlierBlock, upcomingBlock],
+            approvedPushBlockIDs: [upcomingBlock.id]
+        )
+        #expect(suppressed == nil)
+    }
+
+    @Test("Approved push incrementally pushes colliding manual blocks forward and cascades")
+    func timerPushAndCascade() {
         let earlier = ManualTimeBlockRecord(
             id: UUID(),
             title: "Earlier Standup",
@@ -163,10 +201,9 @@ struct PlannerCollisionResolverTests {
             endedAt: date(hour: 13, minute: 0)
         )
 
-        // Focus + Short Rest runs 9:45 -> 10:15, hitting Design Sync at 10:00.
-        let pomodoro = TimeRange(start: date(hour: 9, minute: 45), end: date(hour: 10, minute: 15))
-        let result = PlannerCollisionResolver.resolvePomodoroPush(
-            pomodoroRange: pomodoro,
+        let active = TimeRange(start: date(hour: 9, minute: 45), end: date(hour: 10, minute: 15))
+        let result = PlannerCollisionResolver.resolveTimerPush(
+            activeRange: active,
             manualBlocks: [untouchedLater, cascaded, colliding, earlier],
             dayEnd: dayEnd
         )
@@ -175,19 +212,17 @@ struct PlannerCollisionResolverTests {
         #expect(result.createdNextDayBlocks.isEmpty)
         #expect(result.updatedBlocks.count == 2)
 
-        // Design Sync pushed to 10:15 - 10:45
         #expect(result.updatedBlocks[0].id == colliding.id)
         #expect(result.updatedBlocks[0].startedAt == date(hour: 10, minute: 15))
         #expect(result.updatedBlocks[0].endedAt == date(hour: 10, minute: 45))
 
-        // PR Reviews cascaded to 10:45 - 11:15 (preserving 30m duration); Lunch untouched
         #expect(result.updatedBlocks[1].id == cascaded.id)
         #expect(result.updatedBlocks[1].startedAt == date(hour: 10, minute: 45))
         #expect(result.updatedBlocks[1].endedAt == date(hour: 11, minute: 15))
     }
 
     @Test("Pushing a manual block past midnight splits it into today and next-day blocks")
-    func pomodoroPushMidnightSplit() {
+    func timerPushMidnightSplit() {
         let lateBlock = ManualTimeBlockRecord(
             id: UUID(),
             title: "Late Deploy",
@@ -195,10 +230,9 @@ struct PlannerCollisionResolverTests {
             endedAt: date(hour: 23, minute: 55)
         )
 
-        // Pomodoro projects 23:20 -> 23:50, pushing Late Deploy (25m) to 23:50 -> 00:15 next day.
-        let pomodoro = TimeRange(start: date(hour: 23, minute: 20), end: date(hour: 23, minute: 50))
-        let result = PlannerCollisionResolver.resolvePomodoroPush(
-            pomodoroRange: pomodoro,
+        let active = TimeRange(start: date(hour: 23, minute: 20), end: date(hour: 23, minute: 50))
+        let result = PlannerCollisionResolver.resolveTimerPush(
+            activeRange: active,
             manualBlocks: [lateBlock],
             dayEnd: dayEnd
         )

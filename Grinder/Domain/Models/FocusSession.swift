@@ -1,67 +1,77 @@
 import Foundation
 import SwiftData
+import SwiftUI
 
-/// Immutable, value-type representation of a recorded session (Focus, Rest, or Long Break)
-/// for the Planner, Reports, and testing.
+/// Immutable, value-type representation of a recorded tracked session for the Planner, Reports, and testing.
 struct FocusSessionRecord: Identifiable, Equatable, Hashable, Sendable {
     let id: UUID
+    let taskID: UUID?
     let taskNameSnapshot: String
-    let phase: TimerPhase
+    let colorSnapshotRGBA: RGBAColor
     let startedAt: Date
     let endedAt: Date
     let durationSeconds: Int
-    let wasEndedEarly: Bool
-    let wasSkipped: Bool
     let notes: String
     let pauseIntervals: [PauseInterval]
-    let linkedFocusSessionID: UUID?
+    let isLegacyRest: Bool
 
     init(
-        id: UUID,
+        id: UUID = UUID(),
+        taskID: UUID? = nil,
         taskNameSnapshot: String,
-        phase: TimerPhase,
+        colorSnapshotRGBA: RGBAColor = .defaultFocusBlue,
         startedAt: Date,
         endedAt: Date,
         durationSeconds: Int,
-        wasEndedEarly: Bool,
-        wasSkipped: Bool,
-        notes: String,
+        notes: String = "",
         pauseIntervals: [PauseInterval] = [],
-        linkedFocusSessionID: UUID? = nil
+        isLegacyRest: Bool = false
     ) {
         self.id = id
+        self.taskID = taskID
         self.taskNameSnapshot = taskNameSnapshot
-        self.phase = phase
+        self.colorSnapshotRGBA = colorSnapshotRGBA
         self.startedAt = startedAt
-        self.endedAt = endedAt
-        self.durationSeconds = durationSeconds
-        self.wasEndedEarly = wasEndedEarly
-        self.wasSkipped = wasSkipped
+        self.endedAt = max(startedAt, endedAt)
+        self.durationSeconds = max(0, durationSeconds)
         self.notes = notes
         self.pauseIntervals = pauseIntervals
-        self.linkedFocusSessionID = linkedFocusSessionID
+        self.isLegacyRest = isLegacyRest
     }
-
-    var isFocus: Bool { phase.isFocus }
-    var isRest: Bool { phase.isRest }
 
     var totalPausedSeconds: Int {
         pauseIntervals.reduce(0) { $0 + $1.durationSeconds }
     }
+
+    /// Dynamically reflects the associated Task's current color if the task still exists,
+    /// falling back to the saved color snapshot if the task was deleted.
+    func resolvedColorRGBA(tasksByID: [UUID: TaskDescriptor]) -> RGBAColor {
+        if let taskID, let task = tasksByID[taskID] {
+            return task.colorRGBA
+        }
+        return colorSnapshotRGBA
+    }
+
+    func resolvedColor(tasksByID: [UUID: TaskDescriptor]) -> Color {
+        resolvedColorRGBA(tasksByID: tasksByID).color
+    }
 }
 
-/// Persisted timer session (Focus, Rest, or Long Break).
-/// Stores a snapshot of the task name so renaming or deleting tasks never alters historical reports.
-/// Newly added properties carry default values for automatic SwiftData lightweight migration.
+/// Persisted tracked work session.
+/// Stores `taskID` (for dynamic color reflection) plus `taskNameSnapshot` & `colorSnapshotData`
+/// so deleting a task never corrupts historical reports. Legacy Pomodoro fields retain defaults
+/// for automatic SwiftData lightweight migration.
 @Model
 final class FocusSession {
     var id: UUID
+    var taskID: UUID? = nil
     var taskNameSnapshot: String
-    var phaseRawValue: String = TimerPhase.focus.rawValue
+    var colorSnapshotData: Data? = nil
+    var phaseRawValue: String = "focus"
     var startedAt: Date
     var endedAt: Date
     var durationSeconds: Int
-    var wasEndedEarly: Bool
+    var wasEndedEarly: Bool = false
     var wasSkipped: Bool = false
     var notes: String = ""
     var pauseIntervalsData: Data? = nil
@@ -69,32 +79,45 @@ final class FocusSession {
 
     init(
         id: UUID = UUID(),
+        taskID: UUID? = nil,
         taskNameSnapshot: String,
-        phase: TimerPhase = .focus,
+        colorSnapshotRGBA: RGBAColor = .defaultFocusBlue,
         startedAt: Date,
         endedAt: Date,
         durationSeconds: Int,
-        wasEndedEarly: Bool,
-        wasSkipped: Bool = false,
         notes: String = "",
-        pauseIntervals: [PauseInterval] = [],
-        linkedFocusSessionID: UUID? = nil
+        pauseIntervals: [PauseInterval] = []
     ) {
         self.id = id
+        self.taskID = taskID
         self.taskNameSnapshot = taskNameSnapshot
-        self.phaseRawValue = phase.rawValue
+        self.colorSnapshotData = Self.encodeColor(colorSnapshotRGBA)
+        self.phaseRawValue = "focus"
         self.startedAt = startedAt
-        self.endedAt = endedAt
+        self.endedAt = max(startedAt, endedAt)
         self.durationSeconds = max(0, durationSeconds)
-        self.wasEndedEarly = wasEndedEarly
-        self.wasSkipped = wasSkipped
+        self.wasEndedEarly = false
+        self.wasSkipped = false
         self.notes = notes
         self.pauseIntervalsData = Self.encodePauseIntervals(pauseIntervals)
-        self.linkedFocusSessionID = linkedFocusSessionID
+        self.linkedFocusSessionID = nil
     }
 
-    var phase: TimerPhase {
-        TimerPhase(rawValue: phaseRawValue) ?? .focus
+    var isLegacyRest: Bool {
+        phaseRawValue == "shortRest" || phaseRawValue == "longRest"
+    }
+
+    var colorSnapshotRGBA: RGBAColor {
+        get {
+            guard let data = colorSnapshotData,
+                  let decoded = try? JSONDecoder().decode(RGBAColor.self, from: data) else {
+                return .defaultFocusBlue
+            }
+            return decoded
+        }
+        set {
+            colorSnapshotData = Self.encodeColor(newValue)
+        }
     }
 
     var pauseIntervals: [PauseInterval] {
@@ -110,21 +133,24 @@ final class FocusSession {
     var record: FocusSessionRecord {
         FocusSessionRecord(
             id: id,
+            taskID: taskID,
             taskNameSnapshot: taskNameSnapshot,
-            phase: phase,
+            colorSnapshotRGBA: colorSnapshotRGBA,
             startedAt: startedAt,
             endedAt: endedAt,
             durationSeconds: durationSeconds,
-            wasEndedEarly: wasEndedEarly,
-            wasSkipped: wasSkipped,
             notes: notes,
             pauseIntervals: pauseIntervals,
-            linkedFocusSessionID: linkedFocusSessionID
+            isLegacyRest: isLegacyRest
         )
     }
 
     private static func encodePauseIntervals(_ intervals: [PauseInterval]) -> Data? {
         guard !intervals.isEmpty else { return nil }
         return try? JSONEncoder().encode(intervals)
+    }
+
+    private static func encodeColor(_ rgba: RGBAColor) -> Data? {
+        try? JSONEncoder().encode(rgba)
     }
 }

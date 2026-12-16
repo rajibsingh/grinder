@@ -1,54 +1,71 @@
 import Foundation
 import SwiftData
+import SwiftUI
 
-/// Immutable, value-type projection of a task for pure domain logic and UI rendering.
+/// Immutable, value-type projection of a task (name + per-task color) for domain logic and UI.
 struct TaskDescriptor: Identifiable, Codable, Equatable, Hashable, Sendable {
     let id: UUID
     let name: String
-    let workMinutes: Int
-    let restMinutes: Int
+    let colorRGBA: RGBAColor
 
-    var workDuration: TimeInterval {
-        TimeInterval(max(1, workMinutes) * 60)
+    init(id: UUID = UUID(), name: String, colorRGBA: RGBAColor = .defaultFocusBlue) {
+        self.id = id
+        self.name = name
+        self.colorRGBA = colorRGBA
     }
 
-    var restDuration: TimeInterval {
-        TimeInterval(max(1, restMinutes) * 60)
-    }
-
-    var summaryLabel: String {
-        "\(workMinutes)m / \(restMinutes)m"
+    var color: Color {
+        colorRGBA.color
     }
 }
 
+/// Persisted Task entity. Legacy `workMinutes` / `restMinutes` properties retain defaults
+/// so existing SwiftData stores migrate cleanly without data loss.
 @Model
 final class PomodoroTask {
     var id: UUID
     var name: String
-    var workMinutes: Int
-    var restMinutes: Int
+    var workMinutes: Int = 25
+    var restMinutes: Int = 5
+    var colorData: Data? = nil
     var createdAt: Date
 
     init(
         id: UUID = UUID(),
         name: String,
-        workMinutes: Int,
-        restMinutes: Int,
+        colorRGBA: RGBAColor = .defaultFocusBlue,
         createdAt: Date = Date()
     ) {
         self.id = id
         self.name = name
-        self.workMinutes = max(1, workMinutes)
-        self.restMinutes = max(1, restMinutes)
+        self.workMinutes = 25
+        self.restMinutes = 5
+        self.colorData = Self.encodeColor(colorRGBA)
         self.createdAt = createdAt
+    }
+
+    var colorRGBA: RGBAColor {
+        get {
+            guard let data = colorData,
+                  let decoded = try? JSONDecoder().decode(RGBAColor.self, from: data) else {
+                return .defaultFocusBlue
+            }
+            return decoded
+        }
+        set {
+            colorData = Self.encodeColor(newValue)
+        }
     }
 
     var descriptor: TaskDescriptor {
         TaskDescriptor(
             id: id,
             name: name,
-            workMinutes: workMinutes,
-            restMinutes: restMinutes
+            colorRGBA: colorRGBA
         )
+    }
+
+    private static func encodeColor(_ rgba: RGBAColor) -> Data? {
+        try? JSONEncoder().encode(rgba)
     }
 }

@@ -35,40 +35,37 @@ struct TimeRange: Equatable, Hashable, Sendable {
 }
 
 enum PlannerSegmentKind: Equatable, Hashable, Sendable {
-    case focus
-    case shortRest
-    case longBreak
+    case tracked
     case pause
 }
 
-/// Visual slice inside a single Pomodoro timeline block (Focus, attached Short Rest, Long Break, or Pause band).
+/// Visual slice inside a tracked session block (active tracked work or inline Pause band).
 struct PlannerBlockSegment: Identifiable, Equatable, Hashable, Sendable {
     let id: String
     let kind: PlannerSegmentKind
     let start: Date
     let end: Date
-    let isProjected: Bool
 
     var duration: TimeInterval {
         max(0, end.timeIntervalSince(start))
     }
 }
 
-/// Immutable display model for a Pomodoro block on the Planner timeline.
-/// Focus + attached Short Rest share one unified block; Long Breaks render as their own separate block.
-struct PlannerPomodoroBlock: Identifiable, Equatable, Sendable {
+/// Immutable display model for a tracked Task block on the Planner timeline
+/// (either a completed persisted session or a live growing block up to `now`).
+struct PlannerTrackedBlock: Identifiable, Equatable, Sendable {
     let id: String
+    let sessionID: UUID?
+    let taskID: UUID?
     let taskName: String
-    let isLongBreak: Bool
+    let colorRGBA: RGBAColor
     let isLive: Bool
     let isPaused: Bool
     let start: Date
     let end: Date
     let segments: [PlannerBlockSegment]
-    let focusSession: FocusSessionRecord?
-    let shortRestSession: FocusSessionRecord?
-    let longBreakSession: FocusSessionRecord?
-    let liveProjection: LiveTimerProjection?
+    let session: FocusSessionRecord?
+    let liveBlock: LiveTimerBlock?
 
     var timeRange: TimeRange {
         TimeRange(start: start, end: end)

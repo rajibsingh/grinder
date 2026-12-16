@@ -1,15 +1,24 @@
+import AppKit
 import SwiftUI
 
-/// Renders a single Pomodoro timeline block (Focus + attached Short Rest, or standalone Long Break),
-/// complete with inline Pause bands and distinct projected future styling.
+/// Renders a tracked Task block on the Planner timeline in its Task's current color,
+/// with inline Pause bands, live growth when active, and top/bottom edge resizing + edit/delete
+/// actions for completed sessions.
 struct PomodoroBlockView: View {
-    let block: PlannerPomodoroBlock
-    let focusColor: Color
-    let restColor: Color
+    let block: PlannerTrackedBlock
+    let displayRange: TimeRange
+    let tasks: [TaskDescriptor]
     let pauseColor: Color
     let blockHeight: CGFloat
+    let onSaveEdits: (_ task: TaskDescriptor?, _ notes: String) -> Void
+    let onDelete: () -> Void
+    let onResizeChanged: (_ edge: ManualBlockResizeEdge, _ targetY: CGFloat) -> Void
+    let onResizeEnded: (_ edge: ManualBlockResizeEdge, _ targetY: CGFloat) -> Void
 
     @State private var isInspectorPresented = false
+    @State private var isHovered = false
+    @State private var isTopHandleHovered = false
+    @State private var isBottomHandleHovered = false
 
     private static let timeFormatter: DateFormatter = {
         let formatter = DateFormatter()
@@ -18,8 +27,8 @@ struct PomodoroBlockView: View {
         return formatter
     }()
 
-    private var primaryColor: Color {
-        block.isLongBreak ? restColor : focusColor
+    private var taskColor: Color {
+        block.colorRGBA.color
     }
 
     private var totalDuration: TimeInterval {
@@ -27,38 +36,72 @@ struct PomodoroBlockView: View {
     }
 
     var body: some View {
-        Button {
-            isInspectorPresented = true
-        } label: {
-            ZStack(alignment: .topLeading) {
-                segmentsBackground
+        ZStack(alignment: .topLeading) {
+            segmentsBackground
 
-                contentOverlay
-                    .padding(.leading, 10)
-                    .padding(.trailing, 8)
-                    .padding(.vertical, blockHeight < 24 ? 1 : 4)
-            }
-            .frame(maxWidth: .infinity)
-            .frame(height: max(8, blockHeight))
-            .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .strokeBorder(
-                        primaryColor.opacity(block.isLive ? 0.8 : 0.55),
-                        lineWidth: block.isLive ? 1.25 : 1
-                    )
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            contentOverlay
+                .padding(.leading, 10)
+                .padding(.trailing, 8)
+                .padding(.vertical, blockHeight < 24 ? 1 : 4)
         }
-        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity)
+        .frame(height: max(8, blockHeight))
+        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .strokeBorder(
+                    taskColor.opacity(block.isLive ? 0.85 : (isHovered ? 0.8 : 0.55)),
+                    lineWidth: block.isLive ? 1.5 : 1
+                )
+        )
+        .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .onHover { hovering in
+            isHovered = hovering
+        }
+        .onTapGesture {
+            isInspectorPresented = true
+        }
+        .overlay(alignment: .top) {
+            if !block.isLive {
+                resizeHandle(edge: .top, isHovered: $isTopHandleHovered)
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if !block.isLive {
+                resizeHandle(edge: .bottom, isHovered: $isBottomHandleHovered)
+            }
+        }
+        .contextMenu {
+            if !block.isLive {
+                Button("Edit Session…") {
+                    isInspectorPresented = true
+                }
+                Divider()
+                Button("Delete Session", role: .destructive) {
+                    onDelete()
+                }
+            }
+        }
         .help("\(block.taskName) · \(compactRangeText)")
         .popover(isPresented: $isInspectorPresented, arrowEdge: .trailing) {
             PomodoroSessionInspectorPopover(
                 block: block,
-                focusColor: focusColor,
-                restColor: restColor,
-                pauseColor: pauseColor
+                tasks: tasks,
+                pauseColor: pauseColor,
+                onSave: onSaveEdits,
+                onDelete: onDelete,
+                onDismiss: { isInspectorPresented = false }
             )
+        }
+        .onDisappear {
+            if isTopHandleHovered {
+                NSCursor.pop()
+                isTopHandleHovered = false
+            }
+            if isBottomHandleHovered {
+                NSCursor.pop()
+                isBottomHandleHovered = false
+            }
         }
     }
 
@@ -77,26 +120,14 @@ struct PomodoroBlockView: View {
 
     @ViewBuilder
     private func segmentSlice(_ segment: PlannerBlockSegment) -> some View {
-        let color = segmentColor(for: segment.kind)
+        let color = segment.kind == .pause ? pauseColor : taskColor
         HStack(spacing: 0) {
-            // Left color accent bar distinguishing elapsed, projected, rest, and pause bands.
             Rectangle()
-                .fill(segment.isProjected ? color.opacity(0.45) : color)
+                .fill(color)
                 .frame(width: 4)
 
-            ZStack {
-                if segment.kind == .pause {
-                    Rectangle()
-                        .fill(color.opacity(0.38))
-                } else if segment.isProjected {
-                    Rectangle()
-                        .fill(color.opacity(0.11))
-                    ProjectedStripeOverlay(color: color.opacity(0.16))
-                } else {
-                    Rectangle()
-                        .fill(color.opacity(0.24))
-                }
-            }
+            Rectangle()
+                .fill(color.opacity(segment.kind == .pause ? 0.38 : 0.24))
         }
     }
 
@@ -106,31 +137,24 @@ struct PomodoroBlockView: View {
             EmptyView()
         } else if blockHeight < 22 {
             HStack(spacing: 5) {
-                if block.isLongBreak {
-                    Image(systemName: "leaf.fill")
-                        .font(.system(size: 9))
-                        .foregroundStyle(restColor)
-                }
                 Text(block.taskName)
                     .font(.caption2)
                     .fontWeight(.semibold)
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                 Spacer(minLength: 4)
-                Text(compactRangeText)
-                    .font(.system(size: 9))
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
+                if isHovered && !block.isLive {
+                    hoverActionButtons
+                } else {
+                    Text(compactRangeText)
+                        .font(.system(size: 9))
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
             }
         } else {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 5) {
-                    if block.isLongBreak {
-                        Image(systemName: "leaf.fill")
-                            .font(.caption2)
-                            .foregroundStyle(restColor)
-                    }
-
                     Text(block.taskName)
                         .font(.caption)
                         .fontWeight(.semibold)
@@ -144,17 +168,15 @@ struct PomodoroBlockView: View {
                             .padding(.vertical, 1)
                             .background(
                                 Capsule()
-                                    .fill((block.isPaused ? pauseColor : primaryColor).opacity(0.22))
+                                    .fill((block.isPaused ? pauseColor : taskColor).opacity(0.22))
                             )
-                            .foregroundStyle(block.isPaused ? pauseColor : primaryColor)
+                            .foregroundStyle(block.isPaused ? pauseColor : taskColor)
                     }
 
                     Spacer(minLength: 4)
 
-                    if hasAttachedShortRest && !block.isLongBreak {
-                        Text("+ Rest")
-                            .font(.system(size: 9, weight: .medium))
-                            .foregroundStyle(restColor)
+                    if isHovered && !block.isLive {
+                        hoverActionButtons
                     }
                 }
 
@@ -167,42 +189,58 @@ struct PomodoroBlockView: View {
         }
     }
 
-    private var hasAttachedShortRest: Bool {
-        block.segments.contains { $0.kind == .shortRest }
+    private var hoverActionButtons: some View {
+        HStack(spacing: 4) {
+            Button {
+                isInspectorPresented = true
+            } label: {
+                Image(systemName: "pencil")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 16, height: 16)
+            }
+            .buttonStyle(.plain)
+            .help("Edit session")
+
+            Button(action: onDelete) {
+                Image(systemName: "trash")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 16, height: 16)
+            }
+            .buttonStyle(.plain)
+            .help("Delete session")
+        }
+    }
+
+    private func resizeHandle(edge: ManualBlockResizeEdge, isHovered: Binding<Bool>) -> some View {
+        Color.clear
+            .frame(height: 6)
+            .contentShape(Rectangle())
+            .onHover { hovering in
+                if hovering && !isHovered.wrappedValue {
+                    isHovered.wrappedValue = true
+                    NSCursor.resizeUpDown.push()
+                } else if !hovering && isHovered.wrappedValue {
+                    isHovered.wrappedValue = false
+                    NSCursor.pop()
+                }
+            }
+            .highPriorityGesture(
+                DragGesture(minimumDistance: 2, coordinateSpace: .named("planner-grid"))
+                    .onChanged { value in
+                        onResizeChanged(edge, value.location.y)
+                    }
+                    .onEnded { value in
+                        onResizeEnded(edge, value.location.y)
+                    }
+            )
     }
 
     private var compactRangeText: String {
-        let start = Self.timeFormatter.string(from: block.start)
-        let end = Self.timeFormatter.string(from: block.end)
-        let mins = max(1, Int((block.end.timeIntervalSince(block.start) / 60).rounded()))
+        let start = Self.timeFormatter.string(from: displayRange.start)
+        let end = Self.timeFormatter.string(from: displayRange.end)
+        let mins = max(1, Int((displayRange.duration / 60).rounded()))
         return "\(start) – \(end) (\(mins)m)"
-    }
-
-    private func segmentColor(for kind: PlannerSegmentKind) -> Color {
-        switch kind {
-        case .focus: return focusColor
-        case .shortRest, .longBreak: return restColor
-        case .pause: return pauseColor
-        }
-    }
-}
-
-/// Subtle diagonal hatching for projected future portions of an active Pomodoro block.
-private struct ProjectedStripeOverlay: View {
-    let color: Color
-
-    var body: some View {
-        Canvas { context, size in
-            let spacing: CGFloat = 8
-            var path = Path()
-            var x: CGFloat = -size.height
-            while x < size.width + size.height {
-                path.move(to: CGPoint(x: x, y: size.height))
-                path.addLine(to: CGPoint(x: x + size.height, y: 0))
-                x += spacing
-            }
-            context.stroke(path, with: .color(color), lineWidth: 1)
-        }
-        .allowsHitTesting(false)
     }
 }

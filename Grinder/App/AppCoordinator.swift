@@ -14,17 +14,20 @@ enum TaskEditorRequest: Codable, Hashable, Sendable {
     case edit(UUID)
 }
 
-/// Thin composition root wiring repositories, timer engine, Planner collision resolution,
+/// Interactive prompt shown 1 minute before a running timer reaches a scheduled manual block.
+struct ScheduledBlockCollisionPrompt: Identifiable, Equatable, Sendable {
+    let id: UUID
+    let manualBlock: ManualTimeBlockRecord
+}
+
+/// Thin composition root wiring repositories, count-up timer engine, Planner collision prompts/pushes,
 /// and macOS system services.
 @MainActor
 @Observable
 final class AppCoordinator {
     let modelContainer: ModelContainer
     let preferences: PreferencesStore
-    let longBreakTracker: LongBreakTracker
     let timerEngine: PomodoroTimerEngine
-    let soundService: SoundService
-    let notificationService: NotificationService
     let launchAtLoginService: LaunchAtLoginService
     let hotKeyService: GlobalHotKeyService
     let windowController: MainWindowController
@@ -37,6 +40,9 @@ final class AppCoordinator {
     private(set) var tasks: [TaskDescriptor] = []
     private(set) var sessionsRevision: Int = 0
     private(set) var manualBlocksRevision: Int = 0
+    private(set) var pendingCollisionPrompt: ScheduledBlockCollisionPrompt?
+
+    @ObservationIgnored private var approvedPushBlockIDs: Set<UUID> = []
 
     init(
         modelContainer: ModelContainer? = nil,
@@ -57,32 +63,24 @@ final class AppCoordinator {
         }
         self.modelContainer = container
 
-        let soundService = SoundService()
-        let defaultSound = soundService.availableSystemSounds.contains("Glass")
-            ? "Glass"
-            : (soundService.availableSystemSounds.first ?? "Glass")
-
-        self.soundService = soundService
-        self.preferences = PreferencesStore(defaults: defaults, defaultSoundName: defaultSound)
-        self.longBreakTracker = LongBreakTracker(defaults: defaults)
+        self.preferences = PreferencesStore(defaults: defaults)
         self.taskRepository = TaskRepository(modelContext: container.mainContext)
         self.sessionRepository = SessionRepository(modelContext: container.mainContext)
         self.manualBlockRepository = ManualBlockRepository(modelContext: container.mainContext)
-        self.notificationService = NotificationService()
         self.launchAtLoginService = LaunchAtLoginService()
         self.hotKeyService = GlobalHotKeyService()
         self.lifecycleMonitor = SystemLifecycleMonitor()
         self.windowController = MainWindowController()
 
         let snapshotStore = UserDefaultsTimerSnapshotStore(defaults: defaults)
-        self.timerEngine = PomodoroTimerEngine(
-            preferences: preferences,
-            longBreakTracker: longBreakTracker,
-            snapshotStore: snapshotStore
-        )
+        self.timerEngine = PomodoroTimerEngine(snapshotStore: snapshotStore)
 
         wireDependencies()
         bootstrap()
+    }
+
+    var tasksByID: [UUID: TaskDescriptor] {
+        Dictionary(uniqueKeysWithValues: tasks.map { ($0.id, $0) })
     }
 
     // MARK: - Task Actions
@@ -91,21 +89,22 @@ final class AppCoordinator {
         tasks.first { $0.id == id }
     }
 
-    func createTask(name: String, workMinutes: Int, restMinutes: Int) {
-        let created = taskRepository.create(name: name, workMinutes: workMinutes, restMinutes: restMinutes)
+    func nextDefaultTaskColor() -> RGBAColor {
+        taskRepository.nextDefaultColor(preferredFirst: preferences.defaultTaskColorRGBA)
+    }
+
+    func createTask(name: String, colorRGBA: RGBAColor) {
+        let created = taskRepository.create(name: name, colorRGBA: colorRGBA)
         refreshTasks()
         timerEngine.selectTask(created.descriptor)
     }
 
-    func updateTask(id: UUID, name: String, workMinutes: Int, restMinutes: Int) {
-        guard let updated = taskRepository.update(
-            id: id,
-            name: name,
-            workMinutes: workMinutes,
-            restMinutes: restMinutes
-        ) else { return }
+    func updateTask(id: UUID, name: String, colorRGBA: RGBAColor) {
+        guard let updated = taskRepository.update(id: id, name: name, colorRGBA: colorRGBA) else { return }
         refreshTasks()
         timerEngine.handleTaskUpdated(updated.descriptor)
+        // Bump sessionsRevision so Planner and Reports immediately reflect updated task color.
+        sessionsRevision += 1
     }
 
     func deleteTask(id: UUID) {
@@ -115,35 +114,43 @@ final class AppCoordinator {
     }
 
     func selectTask(_ task: TaskDescriptor) {
+        clearCollisionState()
         timerEngine.selectTask(task)
     }
 
-    // MARK: - Window & Preferences Actions
+    func stopAndLogTimer() {
+        clearCollisionState()
+        timerEngine.stopAndLog()
+    }
+
+    func discardTimer() {
+        clearCollisionState()
+        timerEngine.discardSession()
+    }
+
+    // MARK: - Window Actions
 
     func togglePin() {
         preferences.alwaysOnTop.toggle()
     }
 
-    func previewSound(named name: String) {
-        soundService.play(named: name)
-    }
-
     // MARK: - Planner Queries & Mutations
 
-    func plannerPomodoroBlocks(
+    func plannerTrackedBlocks(
         forDay date: Date,
         now: Date = Date(),
         calendar: Calendar = .current
-    ) -> [PlannerPomodoroBlock] {
+    ) -> [PlannerTrackedBlock] {
         let sessions = sessionRepository.fetchSessions(onDay: date, calendar: calendar).map(\.record)
-        let liveProjection = calendar.isDate(date, inSameDayAs: now)
-            ? timerEngine.liveBlockProjection(at: now)
+        let liveBlock = calendar.isDate(date, inSameDayAs: now)
+            ? timerEngine.liveBlock(at: now)
             : nil
-        return PlannerTimelineBuilder.buildPomodoroBlocks(
+        return PlannerTimelineBuilder.buildTrackedBlocks(
             forDay: date,
             now: now,
             sessions: sessions,
-            liveProjection: liveProjection,
+            tasksByID: tasksByID,
+            liveBlock: liveBlock,
             calendar: calendar
         )
     }
@@ -188,27 +195,94 @@ final class AppCoordinator {
 
     func deleteManualBlock(id: UUID) {
         manualBlockRepository.delete(id: id)
+        approvedPushBlockIDs.remove(id)
+        if pendingCollisionPrompt?.manualBlock.id == id {
+            pendingCollisionPrompt = nil
+        }
         manualBlocksRevision += 1
     }
 
-    /// Checks whether the currently active (running or paused-stretched) Pomodoro block
-    /// collides with any upcoming manual block and pushes/cascades manual blocks forward.
-    func resolveCollisionsForActiveProjection(_ projection: LiveTimerProjection, calendar: Calendar = .current) {
-        let dayStart = calendar.startOfDay(for: projection.startedAt)
+    // MARK: - Tracked Session Edits (Planner View)
+
+    func updateTrackedSession(id: UUID, task: TaskDescriptor?, notes: String) {
+        if let task {
+            sessionRepository.updateSession(
+                id: id,
+                taskID: task.id,
+                taskNameSnapshot: task.name,
+                colorSnapshotRGBA: task.colorRGBA,
+                notes: notes
+            )
+        } else {
+            sessionRepository.updateNotes(id: id, notes: notes)
+        }
+        sessionsRevision += 1
+    }
+
+    func updateTrackedSessionTimeRange(id: UUID, startedAt: Date, endedAt: Date) {
+        sessionRepository.updateSessionTimeRange(id: id, startedAt: startedAt, endedAt: endedAt)
+        sessionsRevision += 1
+    }
+
+    func deleteSession(id: UUID) {
+        sessionRepository.delete(id: id)
+        sessionsRevision += 1
+    }
+
+    // MARK: - Interactive Collision Prompt & Incremental Push
+
+    func evaluateScheduledBlockCollisions(at now: Date = Date(), calendar: Calendar = .current) {
+        guard let live = timerEngine.liveBlock(at: now) else {
+            clearCollisionState()
+            return
+        }
+
+        let todayBlocks = manualBlockRepository.fetchBlocks(onDay: live.startedAt, calendar: calendar).map(\.record)
+
+        // Clear prompt if the targeted manual block was deleted or moved out of range.
+        if let currentPrompt = pendingCollisionPrompt {
+            let stillColliding = todayBlocks.first(where: { $0.id == currentPrompt.manualBlock.id })
+                .map { now >= $0.startedAt.addingTimeInterval(-PlannerCollisionResolver.collisionPromptLeadTime) && $0.endedAt > live.startedAt }
+                ?? false
+            if !stillColliding {
+                pendingCollisionPrompt = nil
+            }
+        }
+
+        // Check for an unapproved upcoming manual block within 1 minute of start.
+        if pendingCollisionPrompt == nil,
+           let upcoming = PlannerCollisionResolver.upcomingCollisionBlock(
+               liveStart: live.startedAt,
+               now: now,
+               manualBlocks: todayBlocks,
+               approvedPushBlockIDs: approvedPushBlockIDs
+           ) {
+            pendingCollisionPrompt = ScheduledBlockCollisionPrompt(id: upcoming.id, manualBlock: upcoming)
+        }
+
+        // Incrementally push any approved manual blocks once `now` reaches/crosses their start time.
+        guard !approvedPushBlockIDs.isEmpty else { return }
+        let activeRange = TimeRange(start: live.startedAt, end: now)
+        let hasApprovedIntersection = todayBlocks.contains { block in
+            approvedPushBlockIDs.contains(block.id)
+                && TimeRange(start: block.startedAt, end: block.endedAt).intersects(activeRange)
+        }
+        guard hasApprovedIntersection else { return }
+
+        let dayStart = calendar.startOfDay(for: live.startedAt)
         guard let dayEnd = calendar.date(byAdding: .day, value: 1, to: dayStart) else { return }
 
-        let existingBlocks = manualBlockRepository.fetchBlocks(onDay: projection.startedAt, calendar: calendar)
-            .map(\.record)
-        guard !existingBlocks.isEmpty else { return }
-
-        let pomodoroRange = TimeRange(start: projection.startedAt, end: projection.projectedFullEnd)
-        let resolution = PlannerCollisionResolver.resolvePomodoroPush(
-            pomodoroRange: pomodoroRange,
-            manualBlocks: existingBlocks,
+        let resolution = PlannerCollisionResolver.resolveTimerPush(
+            activeRange: activeRange,
+            manualBlocks: todayBlocks,
             dayEnd: dayEnd
         )
-
         guard resolution.hasChanges else { return }
+
+        // Keep cascaded blocks approved during this session so cascade pushes don't re-prompt.
+        for updated in resolution.updatedBlocks {
+            approvedPushBlockIDs.insert(updated.id)
+        }
         manualBlockRepository.applyMutationBatch(
             updated: resolution.updatedBlocks,
             created: resolution.createdNextDayBlocks
@@ -216,14 +290,25 @@ final class AppCoordinator {
         manualBlocksRevision += 1
     }
 
-    func syncPausedStretchCollisionsIfNeeded(at now: Date = Date()) {
-        guard let projection = timerEngine.liveBlockProjection(at: now), projection.isPaused else {
-            return
-        }
-        resolveCollisionsForActiveProjection(projection)
+    func resolveCollisionStopAndLog() {
+        guard let prompt = pendingCollisionPrompt else { return }
+        clearCollisionState()
+        timerEngine.stopAndLog(cappedAt: prompt.manualBlock.startedAt)
     }
 
-    // MARK: - Report Queries & Mutations
+    func resolveCollisionKeepTrackingAndPush(at now: Date = Date()) {
+        guard let prompt = pendingCollisionPrompt else { return }
+        approvedPushBlockIDs.insert(prompt.manualBlock.id)
+        pendingCollisionPrompt = nil
+        evaluateScheduledBlockCollisions(at: now)
+    }
+
+    func resolveCollisionDeleteScheduledBlock() {
+        guard let prompt = pendingCollisionPrompt else { return }
+        deleteManualBlock(id: prompt.manualBlock.id)
+    }
+
+    // MARK: - Report Queries (Read-Only)
 
     func dayReport(for date: Date, asOf now: Date = Date()) -> DailyReportSummary {
         let sessions = sessionRepository.fetchSessions(onDay: date).map(\.record)
@@ -247,61 +332,32 @@ final class AppCoordinator {
         )
     }
 
-    func updateSessionNotes(id: UUID, notes: String) {
-        sessionRepository.updateNotes(id: id, notes: notes)
-        sessionsRevision += 1
-    }
-
-    func deleteSession(id: UUID) {
-        sessionRepository.delete(id: id)
-        sessionsRevision += 1
-    }
-
     // MARK: - Private Setup
+
+    private func clearCollisionState() {
+        pendingCollisionPrompt = nil
+        approvedPushBlockIDs.removeAll()
+    }
 
     private func wireDependencies() {
         timerEngine.onRecordSession = { [weak self] payload in
             guard let self else { return }
             self.sessionRepository.record(
                 id: payload.id,
+                taskID: payload.taskID,
                 taskNameSnapshot: payload.taskNameSnapshot,
-                phase: payload.phase,
+                colorSnapshotRGBA: payload.colorSnapshotRGBA,
                 startedAt: payload.startedAt,
                 endedAt: payload.endedAt,
                 durationSeconds: payload.durationSeconds,
-                wasEndedEarly: payload.wasEndedEarly,
-                wasSkipped: payload.wasSkipped,
                 notes: payload.notes,
-                pauseIntervals: payload.pauseIntervals,
-                linkedFocusSessionID: payload.linkedFocusSessionID
+                pauseIntervals: payload.pauseIntervals
             )
             self.sessionsRevision += 1
         }
 
-        timerEngine.onProjectedBlockActive = { [weak self] projection in
-            self?.resolveCollisionsForActiveProjection(projection)
-        }
-
-        timerEngine.onPeriodCompleted = { [weak self] completedPhase, nextPhase in
-            guard let self else { return }
-            let soundName = completedPhase.isFocus
-                ? self.preferences.focusSoundName
-                : self.preferences.restSoundName
-            self.soundService.play(named: soundName)
-
-            if self.preferences.notificationsEnabled {
-                let taskName = self.timerEngine.selectedTask?.name
-                Task { @MainActor in
-                    let authorized = await self.notificationService.requestAuthorizationIfNeeded()
-                    if authorized {
-                        self.notificationService.sendPeriodCompletedNotification(
-                            completedPhase: completedPhase,
-                            nextPhase: nextPhase,
-                            taskName: taskName
-                        )
-                    }
-                }
-            }
+        timerEngine.onTick = { [weak self] now in
+            self?.evaluateScheduledBlockCollisions(at: now)
         }
 
         preferences.onAlwaysOnTopChanged = { [weak self] enabled in
@@ -323,7 +379,7 @@ final class AppCoordinator {
     }
 
     private func bootstrap() {
-        let seeded = taskRepository.seedDefaultTaskIfNeeded()
+        let seeded = taskRepository.seedDefaultTaskIfNeeded(defaultColor: preferences.defaultTaskColorRGBA)
         tasks = seeded.map(\.descriptor)
         timerEngine.bootstrap(with: tasks)
         registerHotKeys(preferences.shortcuts)
@@ -344,9 +400,9 @@ final class AppCoordinator {
         case .playPause:
             timerEngine.togglePlayPause()
         case .restart:
-            timerEngine.restartPeriod()
+            discardTimer()
         case .fastForward:
-            timerEngine.fastForward()
+            stopAndLogTimer()
         case .toggleWindow:
             windowController.toggleVisibility()
         case .togglePin:

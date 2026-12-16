@@ -33,24 +33,16 @@ struct DailyReportSummary: Equatable, Sendable {
     let sessions: [FocusSessionRecord]
     let manualBlocks: [ManualTimeBlockRecord]
     let entries: [DailyReportEntry]
-    let totalFocusSeconds: Int
-    let focusSessionCount: Int
-    let totalRestSeconds: Int
-    let restSessionCount: Int
-    let skippedRestCount: Int
+    let totalTrackedSeconds: Int
+    let trackedSessionCount: Int
     let totalManualSeconds: Int
     let manualBlockCount: Int
     let totalPausedSeconds: Int
 
-    var sessionCount: Int { focusSessionCount }
     var isEmpty: Bool { entries.isEmpty }
 
-    var formattedTotalFocus: String {
-        DurationFormatter.humanReadable(seconds: totalFocusSeconds)
-    }
-
-    var formattedTotalRest: String {
-        DurationFormatter.humanReadable(seconds: totalRestSeconds)
+    var formattedTotalTracked: String {
+        DurationFormatter.humanReadable(seconds: totalTrackedSeconds)
     }
 
     var formattedTotalManual: String {
@@ -86,7 +78,11 @@ enum ReportAggregator {
         manualBlocks: [ManualTimeBlockRecord] = [],
         asOf: Date? = nil
     ) -> DailyReportSummary {
-        let sortedSessions = sessions.sorted { $0.startedAt < $1.startedAt }
+        // Keep tracked sessions (and gracefully preserve any non-zero legacy historical rows in Past Reports).
+        let visibleSessions = sessions
+            .filter { !$0.isLegacyRest || $0.durationSeconds > 0 }
+            .sorted { $0.startedAt < $1.startedAt }
+
         let elapsedManualBlocks = manualBlocks
             .filter { block in
                 guard let asOf else { return true }
@@ -95,7 +91,7 @@ enum ReportAggregator {
             .sorted { $0.startedAt < $1.startedAt }
 
         let entries: [DailyReportEntry] = (
-            sortedSessions.map(DailyReportEntry.session) +
+            visibleSessions.map(DailyReportEntry.session) +
             elapsedManualBlocks.map(DailyReportEntry.manualBlock)
         ).sorted { lhs, rhs in
             if lhs.startedAt != rhs.startedAt {
@@ -104,25 +100,18 @@ enum ReportAggregator {
             return lhs.endedAt < rhs.endedAt
         }
 
-        let focusSessions = sortedSessions.filter(\.isFocus)
-        let restSessions = sortedSessions.filter(\.isRest)
-
-        let totalFocusSeconds = focusSessions.reduce(0) { $0 + max(0, $1.durationSeconds) }
-        let totalRestSeconds = restSessions.reduce(0) { $0 + max(0, $1.durationSeconds) }
-        let skippedRestCount = restSessions.filter(\.wasSkipped).count
+        let trackedOnly = visibleSessions.filter { !$0.isLegacyRest }
+        let totalTrackedSeconds = trackedOnly.reduce(0) { $0 + max(0, $1.durationSeconds) }
         let totalManualSeconds = elapsedManualBlocks.reduce(0) { $0 + $1.durationSeconds }
-        let totalPausedSeconds = sortedSessions.reduce(0) { $0 + $1.totalPausedSeconds }
+        let totalPausedSeconds = trackedOnly.reduce(0) { $0 + $1.totalPausedSeconds }
 
         return DailyReportSummary(
             date: date,
-            sessions: sortedSessions,
+            sessions: visibleSessions,
             manualBlocks: elapsedManualBlocks,
             entries: entries,
-            totalFocusSeconds: totalFocusSeconds,
-            focusSessionCount: focusSessions.count,
-            totalRestSeconds: totalRestSeconds,
-            restSessionCount: restSessions.count,
-            skippedRestCount: skippedRestCount,
+            totalTrackedSeconds: totalTrackedSeconds,
+            trackedSessionCount: trackedOnly.count,
             totalManualSeconds: totalManualSeconds,
             manualBlockCount: elapsedManualBlocks.count,
             totalPausedSeconds: totalPausedSeconds
@@ -130,7 +119,7 @@ enum ReportAggregator {
     }
 
     /// Returns day-of-month numbers (1...31) in the target month that contain at least one
-    /// recorded session or elapsed manual block.
+    /// tracked session or elapsed manual block.
     static func activeDayNumbers(
         for sessions: [FocusSessionRecord],
         manualBlocks: [ManualTimeBlockRecord] = [],
@@ -141,7 +130,7 @@ enum ReportAggregator {
         let targetYM = calendar.dateComponents([.year, .month], from: monthDate)
         var days: Set<Int> = []
 
-        for session in sessions {
+        for session in sessions where !session.isLegacyRest || session.durationSeconds > 0 {
             let comps = calendar.dateComponents([.year, .month, .day], from: session.startedAt)
             if comps.year == targetYM.year, comps.month == targetYM.month, let day = comps.day {
                 days.insert(day)

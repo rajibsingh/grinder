@@ -9,7 +9,7 @@ struct GrinderApp: App {
         Window("Grinder", id: SceneID.main) {
             MainTimerView(coordinator: coordinator)
         }
-        .defaultSize(width: 300, height: 396)
+        .defaultSize(width: 304, height: 388)
         .windowResizability(.contentMinSize)
         .windowStyle(.hiddenTitleBar)
 
@@ -27,12 +27,12 @@ struct GrinderApp: App {
         .defaultSize(width: 360, height: 245)
         .windowResizability(.contentSize)
 
-        WindowGroup("Focus Report", id: SceneID.dayReport, for: Date.self) { $date in
+        WindowGroup("Daily Report", id: SceneID.dayReport, for: Date.self) { $date in
             if let date {
                 DayReportWindowView(coordinator: coordinator, date: date)
             }
         }
-        .defaultSize(width: 560, height: 480)
+        .defaultSize(width: 520, height: 480)
 
         Window("Past Reports", id: SceneID.pastReports) {
             PastReportsCalendarView(coordinator: coordinator)

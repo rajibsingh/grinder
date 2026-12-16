@@ -2,24 +2,26 @@ import SwiftUI
 
 struct TimerControlsView: View {
     let isRunning: Bool
+    let hasActiveSession: Bool
     let primaryButtonTitle: String
     let isEnabled: Bool
     let activeColor: Color
-    let onRestart: () -> Void
+    let onDiscard: () -> Void
     let onTogglePlayPause: () -> Void
-    let onFastForward: () -> Void
+    let onStopAndLog: () -> Void
 
     var body: some View {
-        HStack(spacing: 10) {
-            Button(action: onRestart) {
-                Label("Back", systemImage: "backward.end.fill")
+        HStack(spacing: 8) {
+            Button(action: onDiscard) {
+                Label("Discard", systemImage: "arrow.counterclockwise")
                     .labelStyle(.titleAndIcon)
+                    .font(.caption.weight(.medium))
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered)
             .controlSize(.regular)
-            .disabled(!isEnabled)
-            .help("Restart current period (discards elapsed time)")
+            .disabled(!isEnabled || !hasActiveSession)
+            .help("Reset timer to 00:00 without logging")
 
             Button(action: onTogglePlayPause) {
                 Label(
@@ -27,6 +29,7 @@ struct TimerControlsView: View {
                     systemImage: isRunning ? "pause.fill" : "play.fill"
                 )
                 .labelStyle(.titleAndIcon)
+                .font(.caption.weight(.semibold))
                 .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
@@ -35,15 +38,16 @@ struct TimerControlsView: View {
             .disabled(!isEnabled)
             .help("\(primaryButtonTitle) timer")
 
-            Button(action: onFastForward) {
-                Label("Next", systemImage: "forward.end.fill")
+            Button(action: onStopAndLog) {
+                Label("Stop", systemImage: "stop.fill")
                     .labelStyle(.titleAndIcon)
+                    .font(.caption.weight(.medium))
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered)
             .controlSize(.regular)
-            .disabled(!isEnabled)
-            .help("End current period and advance (records focus progress or marks rest skipped)")
+            .disabled(!isEnabled || !hasActiveSession)
+            .help("Stop and log tracked session (sessions under 1 minute are ignored)")
         }
     }
 }

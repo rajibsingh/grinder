@@ -12,80 +12,82 @@ struct PersistenceRepositoryTests {
         return try ModelContainer(for: schema, configurations: [config])
     }
 
-    @Test("Seeds default 25/5 Focus task once and supports full CRUD")
-    func taskRepositorySeedingAndCRUD() throws {
+    @Test("Seeds default Focus task once, picks distinct default task colors, and supports CRUD")
+    func taskRepositorySeedingColorsAndCRUD() throws {
         let container = try makeInMemoryContainer()
         let repo = TaskRepository(modelContext: container.mainContext)
 
         let seeded = repo.seedDefaultTaskIfNeeded()
         #expect(seeded.count == 1)
         #expect(seeded[0].name == "Focus")
-        #expect(seeded[0].workMinutes == 25)
-        #expect(seeded[0].restMinutes == 5)
+        #expect(seeded[0].colorRGBA == .defaultFocusBlue)
 
-        // Calling seed again does not duplicate.
         let seededAgain = repo.seedDefaultTaskIfNeeded()
         #expect(seededAgain.count == 1)
 
-        let created = repo.create(name: "Reading", workMinutes: 40, restMinutes: 10)
+        // Next default color should differ from the first task's color
+        let nextColor = repo.nextDefaultColor()
+        #expect(nextColor != seeded[0].colorRGBA)
+
+        let created = repo.create(name: "Reading", colorRGBA: nextColor)
         #expect(repo.fetchAll().count == 2)
 
-        _ = repo.update(id: created.id, name: "Deep Reading", workMinutes: 45, restMinutes: 10)
+        let updatedColor = RGBAColor.taskPalette[4]
+        _ = repo.update(id: created.id, name: "Deep Reading", colorRGBA: updatedColor)
         let fetched = repo.task(byID: created.id)
         #expect(fetched?.name == "Deep Reading")
-        #expect(fetched?.workMinutes == 45)
+        #expect(fetched?.colorRGBA == updatedColor)
 
         repo.delete(id: created.id)
         #expect(repo.fetchAll().count == 1)
     }
 
-    @Test("Historical session reports preserve original task name, phase, skipped flag, and editable notes")
-    func sessionSnapshotNotesAndRestFieldsPersist() throws {
+    @Test("SessionRepository persists taskID, color snapshot, notes, reassignment, and edge resize")
+    func sessionRepositoryCRUDAndResize() throws {
         let container = try makeInMemoryContainer()
         let taskRepo = TaskRepository(modelContext: container.mainContext)
         let sessionRepo = SessionRepository(modelContext: container.mainContext)
 
-        let task = taskRepo.create(name: "Original Task", workMinutes: 25, restMinutes: 5)
+        let taskA = taskRepo.create(name: "Task A", colorRGBA: RGBAColor.taskPalette[0])
+        let taskB = taskRepo.create(name: "Task B", colorRGBA: RGBAColor.taskPalette[2])
+
         let start = Date()
+        let pause = PauseInterval(startedAt: start.addingTimeInterval(300), endedAt: start.addingTimeInterval(600))
         let recorded = sessionRepo.record(
-            taskNameSnapshot: task.name,
-            phase: .focus,
+            taskID: taskA.id,
+            taskNameSnapshot: taskA.name,
+            colorSnapshotRGBA: taskA.colorRGBA,
             startedAt: start,
-            endedAt: start.addingTimeInterval(1500),
+            endedAt: start.addingTimeInterval(1800),
             durationSeconds: 1500,
-            wasEndedEarly: false,
-            wasSkipped: false,
-            notes: "Initial note"
-        )
-        let skippedRest = sessionRepo.record(
-            taskNameSnapshot: task.name,
-            phase: .shortRest,
-            startedAt: start.addingTimeInterval(1500),
-            endedAt: start.addingTimeInterval(1500),
-            durationSeconds: 0,
-            wasEndedEarly: true,
-            wasSkipped: true,
-            notes: ""
+            notes: "Initial note",
+            pauseIntervals: [pause]
         )
 
-        // Rename and then delete the task
-        _ = taskRepo.update(id: task.id, name: "Renamed Task", workMinutes: 30, restMinutes: 5)
-        taskRepo.delete(id: task.id)
+        // Reassign task and update notes (as in Planner popover)
+        sessionRepo.updateSession(
+            id: recorded.id,
+            taskID: taskB.id,
+            taskNameSnapshot: taskB.name,
+            colorSnapshotRGBA: taskB.colorRGBA,
+            notes: "  Updated note  "
+        )
 
-        sessionRepo.updateNotes(id: recorded.id, notes: "  Updated note  ")
+        // Resize end time earlier by 5 minutes (1800s -> 1500s wall clock, minus 300s pause = 1200s active)
+        sessionRepo.updateSessionTimeRange(
+            id: recorded.id,
+            startedAt: start,
+            endedAt: start.addingTimeInterval(1500)
+        )
 
         let sessionsToday = sessionRepo.fetchSessions(onDay: start)
-        #expect(sessionsToday.count == 2)
-        #expect(sessionsToday[0].taskNameSnapshot == "Original Task")
-        #expect(sessionsToday[0].phase == .focus)
+        #expect(sessionsToday.count == 1)
+        #expect(sessionsToday[0].taskID == taskB.id)
+        #expect(sessionsToday[0].taskNameSnapshot == "Task B")
         #expect(sessionsToday[0].notes == "Updated note")
-
-        #expect(sessionsToday[1].phase == .shortRest)
-        #expect(sessionsToday[1].wasSkipped == true)
-        #expect(sessionsToday[1].durationSeconds == 0)
+        #expect(sessionsToday[0].durationSeconds == 1200)
 
         sessionRepo.delete(id: recorded.id)
-        sessionRepo.delete(id: skippedRest.id)
         #expect(sessionRepo.fetchSessions(onDay: start).isEmpty)
     }
 

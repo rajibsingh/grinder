@@ -15,12 +15,7 @@ struct GeneralSettingsTab: View {
                     .foregroundStyle(.secondary)
             }
 
-            Section("Behavior") {
-                Toggle("Auto-start next period", isOn: $preferences.autoStartNextPeriod)
-                Text("Automatically starts the next Focus or Long Break period when a timer finishes. Short rests always start automatically after Focus.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
+            Section("Startup") {
                 Toggle("Launch Grinder at login", isOn: $launchAtLogin)
                     .onChange(of: launchAtLogin) { _, newValue in
                         if !launchAtLoginService.setEnabled(newValue) {

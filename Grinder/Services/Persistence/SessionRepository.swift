@@ -12,29 +12,25 @@ final class SessionRepository {
     @discardableResult
     func record(
         id: UUID = UUID(),
+        taskID: UUID? = nil,
         taskNameSnapshot: String,
-        phase: TimerPhase = .focus,
+        colorSnapshotRGBA: RGBAColor = .defaultFocusBlue,
         startedAt: Date,
         endedAt: Date,
         durationSeconds: Int,
-        wasEndedEarly: Bool,
-        wasSkipped: Bool = false,
         notes: String = "",
-        pauseIntervals: [PauseInterval] = [],
-        linkedFocusSessionID: UUID? = nil
+        pauseIntervals: [PauseInterval] = []
     ) -> FocusSession {
         let session = FocusSession(
             id: id,
+            taskID: taskID,
             taskNameSnapshot: taskNameSnapshot,
-            phase: phase,
+            colorSnapshotRGBA: colorSnapshotRGBA,
             startedAt: startedAt,
             endedAt: endedAt,
             durationSeconds: max(0, durationSeconds),
-            wasEndedEarly: wasEndedEarly,
-            wasSkipped: wasSkipped,
             notes: notes,
-            pauseIntervals: pauseIntervals,
-            linkedFocusSessionID: linkedFocusSessionID
+            pauseIntervals: pauseIntervals
         )
         modelContext.insert(session)
         saveContext()
@@ -71,20 +67,55 @@ final class SessionRepository {
         return fetchSessions(from: startOfMonth, to: nextMonth)
     }
 
-    func updateNotes(id: UUID, notes: String) {
+    func session(byID id: UUID) -> FocusSession? {
         let predicate = #Predicate<FocusSession> { $0.id == id }
         var descriptor = FetchDescriptor<FocusSession>(predicate: predicate)
         descriptor.fetchLimit = 1
-        guard let session = (try? modelContext.fetch(descriptor))?.first else { return }
+        return (try? modelContext.fetch(descriptor))?.first
+    }
+
+    func updateSession(
+        id: UUID,
+        taskID: UUID?,
+        taskNameSnapshot: String,
+        colorSnapshotRGBA: RGBAColor,
+        notes: String
+    ) {
+        guard let session = session(byID: id) else { return }
+        session.taskID = taskID
+        session.taskNameSnapshot = taskNameSnapshot
+        session.colorSnapshotRGBA = colorSnapshotRGBA
+        session.notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        saveContext()
+    }
+
+    /// Updates a recorded session's start/end bounds (from Planner edge resizing),
+    /// clipping any pause intervals to the new range and recalculating active duration.
+    func updateSessionTimeRange(id: UUID, startedAt: Date, endedAt: Date) {
+        guard let session = session(byID: id), endedAt > startedAt else { return }
+        let clippedPauses = session.pauseIntervals.compactMap { pause -> PauseInterval? in
+            let s = max(startedAt, pause.startedAt)
+            let e = min(endedAt, pause.endedAt)
+            guard e > s else { return nil }
+            return PauseInterval(startedAt: s, endedAt: e)
+        }
+        let wallClock = max(0, Int(endedAt.timeIntervalSince(startedAt).rounded()))
+        let paused = clippedPauses.reduce(0) { $0 + $1.durationSeconds }
+        session.startedAt = startedAt
+        session.endedAt = endedAt
+        session.pauseIntervals = clippedPauses
+        session.durationSeconds = max(60, wallClock - paused)
+        saveContext()
+    }
+
+    func updateNotes(id: UUID, notes: String) {
+        guard let session = session(byID: id) else { return }
         session.notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
         saveContext()
     }
 
     func delete(id: UUID) {
-        let predicate = #Predicate<FocusSession> { $0.id == id }
-        var descriptor = FetchDescriptor<FocusSession>(predicate: predicate)
-        descriptor.fetchLimit = 1
-        guard let session = (try? modelContext.fetch(descriptor))?.first else { return }
+        guard let session = session(byID: id) else { return }
         modelContext.delete(session)
         saveContext()
     }

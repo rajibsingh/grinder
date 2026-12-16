@@ -109,7 +109,7 @@ struct PastReportsCalendarView: View {
 
     private var dayGrid: some View {
         let activeDays = activeDayNumbers
-        let focusColor = coordinator.preferences.focusColor
+        let accentColor = coordinator.preferences.defaultTaskColor
 
         return LazyVGrid(columns: columns, spacing: 6) {
             ForEach(calendarCells) { cell in
@@ -128,26 +128,26 @@ struct PastReportsCalendarView: View {
                                 .monospacedDigit()
 
                             Circle()
-                                .fill(hasSessions ? focusColor : Color.clear)
+                                .fill(hasSessions ? accentColor : Color.clear)
                                 .frame(width: 5, height: 5)
                         }
                         .frame(maxWidth: .infinity)
                         .frame(height: 36)
                         .background(
                             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(hasSessions ? focusColor.opacity(0.16) : Color.clear)
+                                .fill(hasSessions ? accentColor.opacity(0.16) : Color.clear)
                         )
                         .overlay(
                             RoundedRectangle(cornerRadius: 8, style: .continuous)
                                 .strokeBorder(
-                                    isToday ? focusColor.opacity(0.75) : Color.clear,
+                                    isToday ? accentColor.opacity(0.75) : Color.clear,
                                     lineWidth: 1.25
                                 )
                         )
                     }
                     .buttonStyle(.plain)
                     .disabled(!hasSessions)
-                    .help(hasSessions ? "View focus report" : "No focus sessions recorded")
+                    .help(hasSessions ? "View daily report" : "No activity recorded")
                 } else {
                     Color.clear
                         .frame(height: 36)
@@ -159,9 +159,9 @@ struct PastReportsCalendarView: View {
     private var legendFooter: some View {
         HStack(spacing: 6) {
             Circle()
-                .fill(coordinator.preferences.focusColor)
+                .fill(coordinator.preferences.defaultTaskColor)
                 .frame(width: 7, height: 7)
-            Text("Click a highlighted day to open its focus report.")
+            Text("Click a highlighted day to open its daily report.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Spacer()

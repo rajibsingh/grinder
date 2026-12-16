@@ -14,11 +14,11 @@ enum HotKeyAction: String, Codable, CaseIterable, Identifiable, Sendable {
     var displayName: String {
         switch self {
         case .playPause:
-            return "Play / Pause Timer"
+            return "Start / Pause Timer"
         case .restart:
-            return "Restart Current Period"
+            return "Discard Current Session"
         case .fastForward:
-            return "Fast Forward Period"
+            return "Stop & Log Session"
         case .toggleWindow:
             return "Show / Hide Grinder"
         case .togglePin:

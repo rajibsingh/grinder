@@ -14,93 +14,78 @@ struct PlannerTimelineBuilderTests {
         calendar.date(from: DateComponents(year: 2026, month: 12, day: 16, hour: hour, minute: minute))!
     }
 
-    @Test("Pairs Focus and linked Short Rest into one unified block with pause bands, while Long Break stays separate")
-    func groupsFocusAndShortRestSeparatesLongBreak() {
-        let focusID = UUID()
-        let focus = FocusSessionRecord(
-            id: focusID,
+    @Test("Tracked blocks reflect task's current color dynamically and render inline pause bands")
+    func dynamicTaskColorsAndPauseBands() {
+        let taskID = UUID()
+        let updatedColor = RGBAColor.taskPalette[4] // Purple
+        let tasksByID = [
+            taskID: TaskDescriptor(id: taskID, name: "Deep Work", colorRGBA: updatedColor)
+        ]
+
+        let session = FocusSessionRecord(
+            id: UUID(),
+            taskID: taskID,
             taskNameSnapshot: "Deep Work",
-            phase: .focus,
+            colorSnapshotRGBA: RGBAColor.taskPalette[0], // Original Blue snapshot
             startedAt: date(hour: 9, minute: 0),
             endedAt: date(hour: 9, minute: 30),
             durationSeconds: 1500,
-            wasEndedEarly: false,
-            wasSkipped: false,
             notes: "",
             pauseIntervals: [
                 PauseInterval(startedAt: date(hour: 9, minute: 10), endedAt: date(hour: 9, minute: 15))
             ]
         )
-        let shortRest = FocusSessionRecord(
+
+        let deletedTaskSession = FocusSessionRecord(
             id: UUID(),
-            taskNameSnapshot: "Deep Work",
-            phase: .shortRest,
-            startedAt: date(hour: 9, minute: 30),
-            endedAt: date(hour: 9, minute: 35),
-            durationSeconds: 300,
-            wasEndedEarly: false,
-            wasSkipped: false,
-            notes: "",
-            linkedFocusSessionID: focusID
-        )
-        let longBreak = FocusSessionRecord(
-            id: UUID(),
-            taskNameSnapshot: "Deep Work",
-            phase: .longRest,
-            startedAt: date(hour: 11, minute: 0),
-            endedAt: date(hour: 11, minute: 15),
-            durationSeconds: 900,
-            wasEndedEarly: false,
-            wasSkipped: false,
-            notes: ""
+            taskID: UUID(), // Deleted task ID
+            taskNameSnapshot: "Old Project",
+            colorSnapshotRGBA: RGBAColor.taskPalette[2],
+            startedAt: date(hour: 10, minute: 0),
+            endedAt: date(hour: 10, minute: 20),
+            durationSeconds: 1200
         )
 
-        let blocks = PlannerTimelineBuilder.buildPomodoroBlocks(
+        let blocks = PlannerTimelineBuilder.buildTrackedBlocks(
             forDay: date(hour: 12),
             now: date(hour: 12),
-            sessions: [focus, shortRest, longBreak],
-            liveProjection: nil,
+            sessions: [session, deletedTaskSession],
+            tasksByID: tasksByID,
+            liveBlock: nil,
             calendar: calendar
         )
 
         #expect(blocks.count == 2)
-
-        // First block: unified Focus (with Pause band) + Short Rest
-        let combined = blocks[0]
-        #expect(!combined.isLongBreak)
-        #expect(combined.start == date(hour: 9, minute: 0))
-        #expect(combined.end == date(hour: 9, minute: 35))
-        #expect(combined.segments.map(\.kind) == [.focus, .pause, .focus, .shortRest])
-
-        // Second block: separate Long Break
-        let lb = blocks[1]
-        #expect(lb.isLongBreak)
-        #expect(lb.taskName == "Long Break")
-        #expect(lb.start == date(hour: 11, minute: 0))
-        #expect(lb.end == date(hour: 11, minute: 15))
-        #expect(lb.segments.map(\.kind) == [.longBreak])
+        // First session reflects task's updated purple color
+        #expect(blocks[0].colorRGBA == updatedColor)
+        #expect(blocks[0].segments.map(\.kind) == [.tracked, .pause, .tracked])
+        // Deleted task session falls back cleanly to saved color snapshot
+        #expect(blocks[1].colorRGBA == RGBAColor.taskPalette[2])
     }
 
-    @Test("Live Focus session projects both remaining Focus and attached Short Rest past now")
-    func liveFocusProjectsFocusAndShortRest() {
-        let now = date(hour: 10, minute: 10)
-        let live = LiveTimerProjection(
+    @Test("Live count-up timer block grows from startedAt to now with no future projection tail")
+    func liveBlockGrowsDownToNow() {
+        let taskID = UUID()
+        let now = date(hour: 10, minute: 18)
+        let live = LiveTimerBlock(
+            taskID: taskID,
             taskName: "Feature Build",
-            phase: .focus,
+            colorRGBA: RGBAColor.taskPalette[1],
             startedAt: date(hour: 10, minute: 0),
-            projectedPhaseEnd: date(hour: 10, minute: 25),
-            attachedShortRestDuration: 5 * 60,
-            pauseIntervals: [],
+            currentEnd: now,
+            pauseIntervals: [
+                PauseInterval(startedAt: date(hour: 10, minute: 5), endedAt: date(hour: 10, minute: 8))
+            ],
             isPaused: false,
-            linkedFocusSessionID: nil,
             notes: ""
         )
 
-        let blocks = PlannerTimelineBuilder.buildPomodoroBlocks(
+        let blocks = PlannerTimelineBuilder.buildTrackedBlocks(
             forDay: now,
             now: now,
             sessions: [],
-            liveProjection: live,
+            tasksByID: [:],
+            liveBlock: live,
             calendar: calendar
         )
 
@@ -108,10 +93,7 @@ struct PlannerTimelineBuilderTests {
         let block = blocks[0]
         #expect(block.isLive)
         #expect(block.start == date(hour: 10, minute: 0))
-        #expect(block.end == date(hour: 10, minute: 30))
-        #expect(block.segments.count == 3)
-        #expect(block.segments[0].kind == .focus && !block.segments[0].isProjected)
-        #expect(block.segments[1].kind == .focus && block.segments[1].isProjected)
-        #expect(block.segments[2].kind == .shortRest && block.segments[2].isProjected)
+        #expect(block.end == now)
+        #expect(block.segments.map(\.kind) == [.tracked, .pause, .tracked])
     }
 }

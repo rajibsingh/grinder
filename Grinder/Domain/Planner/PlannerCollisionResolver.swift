@@ -15,10 +15,12 @@ struct PushResolutionResult: Equatable, Sendable {
 }
 
 /// Pure geometry, 5-minute snapping, non-overlap clamping, floating copy placement,
-/// and Pomodoro push-forward / midnight-split resolver for the 24-hour Planner timeline.
+/// 1-minute advance collision detection, and incremental push-forward / midnight-split resolver.
 enum PlannerCollisionResolver {
     static let snapInterval: TimeInterval = 5 * 60
     static let minimumBlockDuration: TimeInterval = 5 * 60
+    static let minimumTrackedResizeDuration: TimeInterval = 60
+    static let collisionPromptLeadTime: TimeInterval = 60
 
     static func snapToGrid(_ date: Date, dayStart: Date, dayEnd: Date) -> Date {
         let offset = date.timeIntervalSince(dayStart)
@@ -102,15 +104,16 @@ enum PlannerCollisionResolver {
         return TimeRange(start: start, end: end)
     }
 
-    /// Resolves resizing a manual block's top or bottom edge, snapped to 5-minute increments
-    /// and clamped strictly against neighboring blocks (minimum 5 minutes).
+    /// Resolves resizing a block's top or bottom edge, snapped to 5-minute increments
+    /// and clamped strictly against neighboring blocks.
     static func clampedResizeRange(
         original: TimeRange,
         edge: ManualBlockResizeEdge,
         target: Date,
         occupied: [TimeRange],
         dayStart: Date,
-        dayEnd: Date
+        dayEnd: Date,
+        minimumDuration: TimeInterval = minimumBlockDuration
     ) -> TimeRange {
         let snappedTarget = snapToGrid(target, dayStart: dayStart, dayEnd: dayEnd)
 
@@ -120,7 +123,7 @@ enum PlannerCollisionResolver {
                 .filter { $0.end <= original.start }
                 .map(\.end)
                 .max() ?? dayStart
-            let upperBound = original.end.addingTimeInterval(-minimumBlockDuration)
+            let upperBound = original.end.addingTimeInterval(-minimumDuration)
             let clampedStart = min(upperBound, max(max(dayStart, lowerBound), snappedTarget))
             return TimeRange(start: clampedStart, end: original.end)
 
@@ -129,7 +132,7 @@ enum PlannerCollisionResolver {
                 .filter { $0.start >= original.end }
                 .map(\.start)
                 .min() ?? dayEnd
-            let lowerBound = original.start.addingTimeInterval(minimumBlockDuration)
+            let lowerBound = original.start.addingTimeInterval(minimumDuration)
             let clampedEnd = max(lowerBound, min(min(dayEnd, upperBound), snappedTarget))
             return TimeRange(start: original.start, end: clampedEnd)
         }
@@ -152,7 +155,6 @@ enum PlannerCollisionResolver {
         let snappedStart = snapToGrid(proposedStart, dayStart: dayStart, dayEnd: dayEnd)
         let proposedCenter = proposedStart.addingTimeInterval(duration / 2)
 
-        // Pick the fitting gap closest to the dragged block's target position.
         var bestRange: TimeRange?
         var bestDistance = TimeInterval.greatestFiniteMagnitude
 
@@ -195,15 +197,34 @@ enum PlannerCollisionResolver {
         return TimeRange(start: clampedStart, end: clampedStart.addingTimeInterval(duration))
     }
 
-    /// Pushes colliding manual blocks forward immediately past `pomodoroRange.end`,
-    /// cascading pushes through subsequent manual blocks and splitting any block
-    /// that crosses midnight (`dayEnd`) into a separate block starting at `00:00` on the next day.
-    static func resolvePomodoroPush(
-        pomodoroRange: TimeRange,
+    /// Detects the earliest upcoming scheduled manual block that a running timer is within
+    /// `leadTimeSeconds` (default 60s) of colliding with, excluding blocks already approved to push.
+    static func upcomingCollisionBlock(
+        liveStart: Date,
+        now: Date,
+        manualBlocks: [ManualTimeBlockRecord],
+        approvedPushBlockIDs: Set<UUID>,
+        leadTimeSeconds: TimeInterval = collisionPromptLeadTime
+    ) -> ManualTimeBlockRecord? {
+        manualBlocks
+            .sorted { $0.startedAt < $1.startedAt }
+            .first { block in
+                guard !approvedPushBlockIDs.contains(block.id) else { return false }
+                guard block.endedAt > liveStart else { return false }
+                let triggerTime = block.startedAt.addingTimeInterval(-leadTimeSeconds)
+                return now >= triggerTime
+            }
+    }
+
+    /// Pushes colliding manual blocks forward past `activeRange.end`, cascading pushes
+    /// through subsequent manual blocks and splitting any block crossing midnight (`dayEnd`)
+    /// into a separate block starting at `00:00` on the next day.
+    static func resolveTimerPush(
+        activeRange: TimeRange,
         manualBlocks: [ManualTimeBlockRecord],
         dayEnd: Date
     ) -> PushResolutionResult {
-        guard !pomodoroRange.isEmpty else {
+        guard !activeRange.isEmpty else {
             return PushResolutionResult(updatedBlocks: [], createdNextDayBlocks: [])
         }
 
@@ -215,21 +236,19 @@ enum PlannerCollisionResolver {
 
         for block in sorted {
             let blockRange = TimeRange(start: block.startedAt, end: block.endedAt)
-            let collidesWithPomodoro = blockRange.intersects(pomodoroRange)
+            let collides = blockRange.intersects(activeRange)
 
             let requiredStart: Date?
             if let floor = pushFloor {
                 if block.startedAt < floor {
                     requiredStart = floor
-                } else if collidesWithPomodoro {
-                    requiredStart = max(floor, pomodoroRange.end)
+                } else if collides {
+                    requiredStart = max(floor, activeRange.end)
                 } else {
-                    // Since blocks are sorted by startedAt and this one is past both floor and pomodoro,
-                    // no subsequent block can collide either.
                     break
                 }
-            } else if collidesWithPomodoro {
-                requiredStart = pomodoroRange.end
+            } else if collides {
+                requiredStart = activeRange.end
             } else {
                 requiredStart = nil
             }
@@ -241,7 +260,6 @@ enum PlannerCollisionResolver {
             pushFloor = newEnd
 
             if newStart < dayEnd && newEnd > dayEnd {
-                // Block straddles midnight -> split into today's remainder + tomorrow's overflow block.
                 let todayPart = ManualTimeBlockRecord(
                     id: block.id,
                     title: block.title,
@@ -259,7 +277,6 @@ enum PlannerCollisionResolver {
                 updatedBlocks.append(todayPart)
                 createdNextDayBlocks.append(tomorrowPart)
             } else {
-                // Either stays wholly inside today, or starts at/after midnight (moves cleanly to tomorrow).
                 let moved = ManualTimeBlockRecord(
                     id: block.id,
                     title: block.title,

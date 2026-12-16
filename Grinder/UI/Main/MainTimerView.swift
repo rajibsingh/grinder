@@ -8,7 +8,9 @@ struct MainTimerView: View {
 
     private var engine: PomodoroTimerEngine { coordinator.timerEngine }
     private var preferences: PreferencesStore { coordinator.preferences }
-    private var activeColor: Color { preferences.activeColor(for: engine.phase) }
+    private var activeColor: Color {
+        engine.selectedTask?.color ?? preferences.defaultTaskColor
+    }
 
     var body: some View {
         VStack(spacing: 12) {
@@ -17,18 +19,28 @@ struct MainTimerView: View {
             if engine.selectedTask == nil {
                 emptyTaskPrompt
             } else {
-                timerSection
+                elapsedTimerCard
+                if let prompt = coordinator.pendingCollisionPrompt {
+                    ScheduledBlockCollisionBanner(
+                        prompt: prompt,
+                        pauseColor: preferences.pauseColor,
+                        onStopAndLog: { coordinator.resolveCollisionStopAndLog() },
+                        onPushForward: { coordinator.resolveCollisionKeepTrackingAndPush() },
+                        onDeleteBlock: { coordinator.resolveCollisionDeleteScheduledBlock() }
+                    )
+                }
                 sessionNoteField
             }
 
             TimerControlsView(
                 isRunning: engine.isRunning,
+                hasActiveSession: engine.hasActiveSession,
                 primaryButtonTitle: engine.primaryControlTitle,
                 isEnabled: engine.selectedTask != nil,
                 activeColor: activeColor,
-                onRestart: { engine.restartPeriod() },
+                onDiscard: { coordinator.discardTimer() },
                 onTogglePlayPause: { engine.togglePlayPause() },
-                onFastForward: { engine.fastForward() }
+                onStopAndLog: { coordinator.stopAndLogTimer() }
             )
 
             Divider()
@@ -49,7 +61,7 @@ struct MainTimerView: View {
         .padding(.horizontal, 16)
         .padding(.top, 8)
         .padding(.bottom, 14)
-        .frame(minWidth: 276, idealWidth: 300, minHeight: 368, idealHeight: 396)
+        .frame(minWidth: 280, idealWidth: 304, minHeight: 356, idealHeight: 388)
         .background(
             MainWindowAccessor(
                 controller: coordinator.windowController,
@@ -92,18 +104,53 @@ struct MainTimerView: View {
         }
     }
 
-    private var timerSection: some View {
-        HStack(spacing: 16) {
-            phaseIndicatorColumn
-            Spacer(minLength: 4)
-            CircularProgressRing(
-                progress: engine.progress,
-                remainingTimeText: engine.formattedRemainingTime,
-                activeColor: activeColor
-            )
+    private var elapsedTimerCard: some View {
+        let isPausedMidSession = !engine.isRunning && engine.hasActiveSession
+        let statusTint: Color = isPausedMidSession ? preferences.pauseColor : activeColor
+
+        return VStack(spacing: 10) {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(statusTint)
+                    .frame(width: 8, height: 8)
+
+                if let taskName = engine.selectedTask?.name {
+                    Text(taskName)
+                        .font(.subheadline)
+                        .fontWeight(.semibold)
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+
+                Spacer(minLength: 4)
+
+                Text(engine.statusTitle)
+                    .font(.caption2)
+                    .fontWeight(.semibold)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background(
+                        Capsule()
+                            .fill(statusTint.opacity(0.18))
+                    )
+                    .foregroundStyle(statusTint)
+            }
+
+            Text(engine.formattedElapsedTime)
+                .font(.system(size: 38, weight: .semibold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(engine.hasActiveSession ? .primary : .secondary)
+                .contentTransition(.numericText())
+
+            if engine.hasActiveSession && !engine.canLogCurrentSession {
+                Text("Sessions under 1 min aren't logged")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 12)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 14)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -111,44 +158,11 @@ struct MainTimerView: View {
         )
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(activeColor.opacity(0.28), lineWidth: 1)
+                .strokeBorder(
+                    isPausedMidSession ? preferences.pauseColor.opacity(0.5) : activeColor.opacity(0.28),
+                    lineWidth: 1
+                )
         )
-    }
-
-    private var phaseIndicatorColumn: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if let taskName = engine.selectedTask?.name {
-                Text(taskName)
-                    .font(.headline)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(.primary)
-                    .lineLimit(2)
-                    .truncationMode(.tail)
-            }
-
-            HStack(spacing: 6) {
-                Circle()
-                    .fill(activeColor)
-                    .frame(width: 8, height: 8)
-
-                Text(engine.phase.displayTitle)
-                    .font(.subheadline)
-                    .fontWeight(.medium)
-                    .foregroundStyle(.primary)
-            }
-
-            Label(
-                engine.phase.isFocus ? "Stay focused" : "Take a breather",
-                systemImage: engine.phase.systemImageName
-            )
-            .font(.caption)
-            .foregroundStyle(activeColor)
-
-            if preferences.longBreakEnabled {
-                longBreakDots
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var sessionNoteField: some View {
@@ -190,26 +204,12 @@ struct MainTimerView: View {
         )
     }
 
-    private var longBreakDots: some View {
-        let total = max(1, preferences.sessionsBeforeLongBreak)
-        let filled = min(total, coordinator.longBreakTracker.focusSessionsSinceLastLongBreak)
-        return HStack(spacing: 4) {
-            ForEach(0..<total, id: \.self) { index in
-                Circle()
-                    .fill(index < filled ? activeColor : activeColor.opacity(0.22))
-                    .frame(width: 6, height: 6)
-            }
-        }
-        .padding(.top, 2)
-        .help("\(filled) of \(total) focus sessions toward long break")
-    }
-
     private var emptyTaskPrompt: some View {
         VStack(spacing: 10) {
             Image(systemName: "timer")
                 .font(.title2)
                 .foregroundStyle(.secondary)
-            Text("Create a task to start focusing")
+            Text("Create a task to start tracking")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
             Button("New Task…") {
