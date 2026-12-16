@@ -228,6 +228,38 @@ struct PomodoroTimerEngineTests {
         #expect(recorded[0].pauseIntervals == [PauseInterval(startedAt: pauseStart, endedAt: pauseStart.addingTimeInterval(3 * 60))])
     }
 
+    @Test("Pauses under 1 minute are dropped from liveBlock and recorded sessions")
+    func subMinutePausesAreDropped() {
+        var now = Date(timeIntervalSince1970: 1_700_000_000)
+        let engine = PomodoroTimerEngine(
+            snapshotStore: InMemorySnapshotStore(),
+            nowProvider: { now }
+        )
+
+        var recorded: [CompletedSessionPayload] = []
+        engine.onRecordSession = { recorded.append($0) }
+
+        let task = TaskDescriptor(id: UUID(), name: "Coding")
+        engine.bootstrap(with: [task])
+        engine.play()
+
+        // Track 2 min, pause 45s (< 1 min), resume, track 2 min, stop
+        now = now.addingTimeInterval(120)
+        engine.tick()
+        engine.pause()
+
+        now = now.addingTimeInterval(45)
+        let shortPausedLive = engine.liveBlock(at: now)
+        #expect(shortPausedLive?.pauseIntervals.isEmpty == true)
+
+        engine.play()
+        now = now.addingTimeInterval(120)
+        engine.stopAndLog()
+
+        #expect(recorded.count == 1)
+        #expect(recorded[0].pauseIntervals.isEmpty)
+    }
+
     @Test("Quit mid-session persists elapsed time, notes, and pause state and restores paused on relaunch")
     func quitAndRelaunchRestoresPausedCountUpState() {
         let snapshotStore = InMemorySnapshotStore()

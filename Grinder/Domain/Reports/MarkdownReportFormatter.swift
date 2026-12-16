@@ -67,10 +67,10 @@ enum MarkdownReportFormatter {
     }
 
     static func pauseSummaryText(for intervals: [PauseInterval], timeFormatter: DateFormatter) -> String? {
-        let nonZero = intervals.filter { $0.durationSeconds > 0 }
-        guard !nonZero.isEmpty else { return nil }
-        let total = nonZero.reduce(0) { $0 + $1.durationSeconds }
-        let ranges = nonZero.map { interval in
+        let significant = intervals.significant
+        guard !significant.isEmpty else { return nil }
+        let total = significant.reduce(0) { $0 + $1.durationSeconds }
+        let ranges = significant.map { interval in
             let s = timeFormatter.string(from: interval.startedAt)
             let e = timeFormatter.string(from: interval.endedAt)
             return s == e ? s : "\(s)–\(e)"

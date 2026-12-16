@@ -96,4 +96,29 @@ struct PlannerTimelineBuilderTests {
         #expect(block.end == now)
         #expect(block.segments.map(\.kind) == [.tracked, .pause, .tracked])
     }
+
+    @Test("Drops sub-minute pause bands when carving timeline segments")
+    func dropsSubMinutePauseBands() {
+        let start = date(hour: 9, minute: 0)
+        let end = date(hour: 9, minute: 30)
+        let shortPause = PauseInterval(
+            startedAt: start.addingTimeInterval(300),
+            endedAt: start.addingTimeInterval(345) // 45s < 1m
+        )
+        let longPause = PauseInterval(
+            startedAt: start.addingTimeInterval(900),
+            endedAt: start.addingTimeInterval(1020) // 2m >= 1m
+        )
+
+        let segments = PlannerTimelineBuilder.carveSegments(
+            idPrefix: "test",
+            start: start,
+            end: end,
+            pauses: [shortPause, longPause]
+        )
+
+        #expect(segments.map(\.kind) == [.tracked, .pause, .tracked])
+        #expect(segments[1].start == longPause.startedAt)
+        #expect(segments[1].end == longPause.endedAt)
+    }
 }

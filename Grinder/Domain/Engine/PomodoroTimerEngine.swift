@@ -143,9 +143,12 @@ final class PomodoroTimerEngine {
 
         let currentTime = now ?? nowProvider()
         let isPausedNow = !isRunning
-        var pauses = recordedPauseIntervals
+        var pauses = recordedPauseIntervals.significant
         if isPausedNow, let pauseStart = activePauseStartedAt, currentTime > pauseStart {
-            pauses.append(PauseInterval(startedAt: pauseStart, endedAt: currentTime))
+            let activePause = PauseInterval(startedAt: pauseStart, endedAt: currentTime)
+            if activePause.meetsMinimumDuration {
+                pauses.append(activePause)
+            }
         }
 
         return LiveTimerBlock(
@@ -222,8 +225,9 @@ final class PomodoroTimerEngine {
 
         let now = nowProvider()
         if let pauseStart = activePauseStartedAt {
-            if now > pauseStart {
-                recordedPauseIntervals.append(PauseInterval(startedAt: pauseStart, endedAt: now))
+            let closedPause = PauseInterval(startedAt: pauseStart, endedAt: now)
+            if closedPause.meetsMinimumDuration {
+                recordedPauseIntervals.append(closedPause)
             }
             activePauseStartedAt = nil
         }
@@ -404,7 +408,7 @@ final class PomodoroTimerEngine {
         accumulatedBeforeCurrentSegment = snapshot.elapsedSeconds
         elapsedSeconds = snapshot.elapsedSeconds
         activePeriodStartedAt = snapshot.activeStartedAt
-        recordedPauseIntervals = snapshot.pauseIntervals
+        recordedPauseIntervals = snapshot.pauseIntervals.significant
         if snapshot.activeStartedAt != nil {
             activePauseStartedAt = snapshot.activePauseStartedAt ?? snapshot.savedAt
         } else {

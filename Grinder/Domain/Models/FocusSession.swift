@@ -35,7 +35,7 @@ struct FocusSessionRecord: Identifiable, Equatable, Hashable, Sendable {
         self.endedAt = max(startedAt, endedAt)
         self.durationSeconds = max(0, durationSeconds)
         self.notes = notes
-        self.pauseIntervals = pauseIntervals
+        self.pauseIntervals = pauseIntervals.significant
         self.isLegacyRest = isLegacyRest
     }
 
@@ -99,7 +99,8 @@ final class FocusSession {
         self.wasEndedEarly = false
         self.wasSkipped = false
         self.notes = notes
-        self.pauseIntervalsData = pauseIntervals.isEmpty ? nil : JSONCodec.encode(pauseIntervals)
+        let significantPauses = pauseIntervals.significant
+        self.pauseIntervalsData = significantPauses.isEmpty ? nil : JSONCodec.encode(significantPauses)
         self.linkedFocusSessionID = nil
     }
 
@@ -126,7 +127,8 @@ final class FocusSession {
             return JSONCodec.decode([PauseInterval].self, from: data) ?? []
         }
         set {
-            pauseIntervalsData = newValue.isEmpty ? nil : JSONCodec.encode(newValue)
+            let significantPauses = newValue.significant
+            pauseIntervalsData = significantPauses.isEmpty ? nil : JSONCodec.encode(significantPauses)
         }
     }
 

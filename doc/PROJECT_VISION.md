@@ -29,7 +29,7 @@ Grinder is a focused, lightweight native macOS start/stop time tracker and daily
 ### Shared Time Model & Session Integrity
 - **Historical Integrity:** Recorded tracked sessions store both a reference to their `taskID` (so they dynamically reflect the task's current color) and a `taskNameSnapshot` / color fallback so deleting a task never corrupts historical reports or Planner blocks.
 - **Minimum Tracked Duration:** Accidental timer starts under **1 minute** (`< 60s` active elapsed time) are automatically ignored and not logged when stopping or switching tasks.
-- **Pause Interval Tracking:** Pausing a running timer keeps the session open, stretches its wall-clock span on the Planner with muted-amber Pause bands, and records each pause interval (start–end) for complete reporting.
+- **Pause Interval Tracking:** Pausing a running timer keeps the session open, stretches its wall-clock span on the Planner with muted-amber Pause bands, and records each pause interval (start–end) of **1 minute or longer** for complete reporting. Any pause under 1 minute is automatically dropped.
 - **Strict Non-Overlap:** No two blocks may overlap on the daily timeline. Manual edits and tracked-block resizes clamp against neighboring blocks, and collisions between a running timer and a scheduled manual block are resolved interactively via a user prompt.
 - **Midnight Continuity:** If a pushed manual block crosses midnight (`12:00 AM`), it splits cleanly so the overflow becomes its own block starting at `12:00 AM` on the next day.
 
