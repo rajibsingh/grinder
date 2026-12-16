@@ -48,13 +48,15 @@ struct MainTimerView: View {
             }
             .padding(.horizontal, 14)
             .padding(.top, 12)
-            .padding(.bottom, 12)
+            .padding(.bottom, 16)
+            .background(Color(nsColor: .controlBackgroundColor).opacity(0.45))
 
             Divider()
 
             // Middle section: Full 24-hour Today Planner timeline
             PlannerWindowView(coordinator: coordinator)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.top, 6)
 
             Divider()
 

@@ -101,24 +101,29 @@ struct PlannerWindowView: View {
     }
 
     private func headerBar(now: Date, onJumpToNow: @escaping () -> Void) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .center) {
-                Text("Today")
-                    .font(.subheadline)
-                    .fontWeight(.semibold)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("TODAY")
+                        .font(.caption2)
+                        .fontWeight(.semibold)
+                        .foregroundStyle(.secondary)
+                        .tracking(0.6)
 
-                Text("· \(TimeFormatters.dayHeader.string(from: now))")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    Text(TimeFormatters.dayHeader.string(from: now))
+                        .font(.title2)
+                        .fontWeight(.bold)
+                        .foregroundStyle(.primary)
+                }
 
                 Spacer()
 
                 Button(action: onJumpToNow) {
                     Label("Now", systemImage: "clock")
-                        .font(.caption2)
+                        .font(.caption)
                 }
                 .buttonStyle(.bordered)
-                .controlSize(.mini)
+                .controlSize(.small)
                 .help("Scroll to current time")
             }
 
@@ -143,7 +148,8 @@ struct PlannerWindowView: View {
             }
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 8)
+        .padding(.top, 12)
+        .padding(.bottom, 10)
     }
 
     private var floatingCopyBanner: some View {
