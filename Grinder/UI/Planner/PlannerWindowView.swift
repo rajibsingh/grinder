@@ -1,0 +1,194 @@
+import SwiftUI
+
+/// Full-fledged 24-hour Today Planner window with live clock indicator, auto-scroll to now,
+/// unified Pomodoro blocks, and interactive manual time-blocking.
+struct PlannerWindowView: View {
+    let coordinator: AppCoordinator
+
+    @State private var selectedBlockID: UUID?
+    @State private var editingBlockID: UUID?
+    @State private var newlyCreatedBlockID: UUID?
+    @State private var floatingCopySource: ManualTimeBlockRecord?
+    @State private var clipboardBlock: ManualTimeBlockRecord?
+    @State private var hasScrolledInitially = false
+
+    private static let dayHeaderFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "EEEE, MMM d"
+        return formatter
+    }()
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 5)) { context in
+            let now = context.date
+            let calendar = Calendar.current
+            let dayStart = calendar.startOfDay(for: now)
+            let dayEnd = calendar.date(byAdding: .day, value: 1, to: dayStart) ?? dayStart.addingTimeInterval(86_400)
+
+            // Observe live revisions and timer state changes cleanly.
+            let _ = coordinator.sessionsRevision
+            let _ = coordinator.manualBlocksRevision
+            let _ = coordinator.timerEngine.phase
+            let _ = coordinator.timerEngine.runState
+            let _ = coordinator.timerEngine.remainingSeconds
+
+            let pomodoroBlocks = coordinator.plannerPomodoroBlocks(forDay: now, now: now, calendar: calendar)
+            let manualBlocks = coordinator.manualBlocks(onDay: now, calendar: calendar)
+
+            ScrollViewReader { proxy in
+                VStack(spacing: 0) {
+                    headerBar(now: now, onJumpToNow: {
+                        scrollToCurrentTime(proxy: proxy, now: now, animated: true)
+                    })
+
+                    if floatingCopySource != nil {
+                        floatingCopyBanner
+                    }
+
+                    Divider()
+
+                    ScrollView(.vertical) {
+                        PlannerTimelineCanvasView(
+                            dayStart: dayStart,
+                            dayEnd: dayEnd,
+                            now: now,
+                            pomodoroBlocks: pomodoroBlocks,
+                            manualBlocks: manualBlocks,
+                            focusColor: coordinator.preferences.focusColor,
+                            restColor: coordinator.preferences.restColor,
+                            pauseColor: coordinator.preferences.pauseColor,
+                            selectedBlockID: $selectedBlockID,
+                            editingBlockID: $editingBlockID,
+                            newlyCreatedBlockID: $newlyCreatedBlockID,
+                            floatingCopySource: $floatingCopySource,
+                            clipboardBlock: $clipboardBlock,
+                            onCreateManualBlock: { start, end in
+                                coordinator.createManualBlock(title: "Untitled", startedAt: start, endedAt: end)
+                            },
+                            onUpdateManualBlockTitle: { id, title in
+                                coordinator.updateManualBlockTitle(id: id, title: title)
+                            },
+                            onUpdateManualBlockRange: { id, start, end in
+                                coordinator.updateManualBlock(id: id, startedAt: start, endedAt: end)
+                            },
+                            onDeleteManualBlock: { id in
+                                coordinator.deleteManualBlock(id: id)
+                            },
+                            onCommitCopiedBlock: { title, start, end in
+                                let created = coordinator.createManualBlock(title: title, startedAt: start, endedAt: end)
+                                selectedBlockID = created.id
+                            }
+                        )
+                    }
+                    .onAppear {
+                        if !hasScrolledInitially {
+                            hasScrolledInitially = true
+                            DispatchQueue.main.async {
+                                scrollToCurrentTime(proxy: proxy, now: now, animated: false)
+                            }
+                        }
+                    }
+                    .onChange(of: context.date) { _, updatedDate in
+                        coordinator.syncPausedStretchCollisionsIfNeeded(at: updatedDate)
+                    }
+                }
+            }
+        }
+        .frame(minWidth: 420, idealWidth: 500, minHeight: 520, idealHeight: 700)
+        .navigationTitle("Planner")
+    }
+
+    private func headerBar(now: Date, onJumpToNow: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .center) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Today's Planner")
+                        .font(.title3)
+                        .fontWeight(.semibold)
+                    Text(Self.dayHeaderFormatter.string(from: now))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Spacer()
+
+                Button(action: onJumpToNow) {
+                    Label("Now", systemImage: "clock")
+                        .font(.caption)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .help("Scroll to current time")
+            }
+
+            HStack(spacing: 12) {
+                legendDot(color: coordinator.preferences.focusColor, label: "Focus")
+                legendDot(color: coordinator.preferences.restColor, label: "Rest")
+                legendDot(color: coordinator.preferences.pauseColor, label: "Paused")
+                HStack(spacing: 4) {
+                    RoundedRectangle(cornerRadius: 2, style: .continuous)
+                        .strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [2.5, 1.5]))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 9, height: 9)
+                    Text("Manual")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+
+                Spacer()
+
+                Text("Drag empty space to add block")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+    }
+
+    private var floatingCopyBanner: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "doc.on.doc.fill")
+                .font(.caption)
+                .foregroundStyle(Color.accentColor)
+
+            Text("Move pointer over an open gap to snap copy · Click to place · Esc to cancel")
+                .font(.caption)
+                .foregroundStyle(.primary)
+
+            Spacer()
+
+            Button("Cancel") {
+                floatingCopySource = nil
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.mini)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 7)
+        .background(Color.accentColor.opacity(0.10))
+    }
+
+    private func legendDot(color: Color, label: String) -> some View {
+        HStack(spacing: 4) {
+            Circle()
+                .fill(color)
+                .frame(width: 7, height: 7)
+            Text(label)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func scrollToCurrentTime(proxy: ScrollViewProxy, now: Date, animated: Bool) {
+        let currentHour = Calendar.current.component(.hour, from: now)
+        let targetHour = max(0, currentHour - 2)
+        if animated {
+            withAnimation(.easeInOut(duration: 0.25)) {
+                proxy.scrollTo("hour-\(targetHour)", anchor: .top)
+            }
+        } else {
+            proxy.scrollTo("hour-\(targetHour)", anchor: .top)
+        }
+    }
+}

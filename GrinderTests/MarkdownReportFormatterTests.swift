@@ -111,4 +111,54 @@ struct MarkdownReportFormatterTests {
         #expect(!markdown.contains("skipped"))
         #expect(markdown.contains("| A \\| B | Focus | 10m | Completed | Line 1<br>Line 2 \\| pipe |"))
     }
+
+    @Test("Includes elapsed manual blocks and pause intervals in Markdown summary and table for LLM analysis")
+    func formatsManualBlocksAndPauses() {
+        var calendar = Calendar(identifier: .gregorian)
+        let utc = TimeZone(secondsFromGMT: 0)!
+        calendar.timeZone = utc
+
+        let start = calendar.date(from: DateComponents(year: 2026, month: 12, day: 16, hour: 9, minute: 0))!
+        let pauseStart = start.addingTimeInterval(10 * 60)
+        let pauseEnd = start.addingTimeInterval(15 * 60)
+        let focusEnd = start.addingTimeInterval(30 * 60)
+        let manualStart = focusEnd
+        let manualEnd = manualStart.addingTimeInterval(30 * 60)
+
+        let session = FocusSessionRecord(
+            id: UUID(),
+            taskNameSnapshot: "Architecture",
+            phase: .focus,
+            startedAt: start,
+            endedAt: focusEnd,
+            durationSeconds: 1500,
+            wasEndedEarly: false,
+            wasSkipped: false,
+            notes: "Drafted spec",
+            pauseIntervals: [PauseInterval(startedAt: pauseStart, endedAt: pauseEnd)]
+        )
+        let manual = ManualTimeBlockRecord(
+            id: UUID(),
+            title: "Design Review",
+            startedAt: manualStart,
+            endedAt: manualEnd
+        )
+
+        let summary = ReportAggregator.summarizeDay(
+            date: start,
+            sessions: [session],
+            manualBlocks: [manual],
+            asOf: manualEnd
+        )
+        let markdown = MarkdownReportFormatter.format(
+            summary: summary,
+            locale: Locale(identifier: "en_US_POSIX"),
+            timeZone: utc
+        )
+
+        #expect(markdown.contains("**Other Work:** 30m (1 block)"))
+        #expect(markdown.contains("**Paused:** 5m"))
+        #expect(markdown.contains("| Architecture | Focus | 25m | Completed | Drafted spec [Paused 5m ("))
+        #expect(markdown.contains("| Design Review | Manual | 30m | Logged |  |"))
+    }
 }

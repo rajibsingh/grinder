@@ -1,15 +1,20 @@
 import SwiftUI
 
 struct ReportsFooterView: View {
+    let onOpenPlanner: () -> Void
     let onOpenTodayReport: () -> Void
     let onOpenPastReports: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Reports")
-                .font(.caption)
-                .fontWeight(.medium)
-                .foregroundStyle(.secondary)
+            Button(action: onOpenPlanner) {
+                Label("Planner", systemImage: "calendar.day.timeline.left")
+                    .font(.caption)
+                    .fontWeight(.medium)
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
 
             HStack(spacing: 8) {
                 Button(action: onOpenTodayReport) {

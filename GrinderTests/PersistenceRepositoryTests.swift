@@ -7,7 +7,7 @@ import Testing
 @Suite("PersistenceRepositories")
 struct PersistenceRepositoryTests {
     private func makeInMemoryContainer() throws -> ModelContainer {
-        let schema = Schema([PomodoroTask.self, FocusSession.self])
+        let schema = Schema([PomodoroTask.self, FocusSession.self, ManualTimeBlock.self])
         let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
         return try ModelContainer(for: schema, configurations: [config])
     }
@@ -87,5 +87,48 @@ struct PersistenceRepositoryTests {
         sessionRepo.delete(id: recorded.id)
         sessionRepo.delete(id: skippedRest.id)
         #expect(sessionRepo.fetchSessions(onDay: start).isEmpty)
+    }
+
+    @Test("ManualBlockRepository defaults blank titles to Untitled and applies push/midnight-split batches")
+    func manualBlockRepositoryCRUDAndBatchPush() throws {
+        let container = try makeInMemoryContainer()
+        let repo = ManualBlockRepository(modelContext: container.mainContext)
+
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let day1 = calendar.date(from: DateComponents(year: 2026, month: 12, day: 16, hour: 23, minute: 30))!
+        let midnight = calendar.date(from: DateComponents(year: 2026, month: 12, day: 17, hour: 0, minute: 0))!
+        let nextDayEnd = calendar.date(from: DateComponents(year: 2026, month: 12, day: 17, hour: 0, minute: 15))!
+
+        let created = repo.create(title: "   ", startedAt: day1, endedAt: day1.addingTimeInterval(25 * 60))
+        #expect(created.title == "Untitled")
+
+        _ = repo.update(id: created.id, title: "Late Ops")
+        #expect(repo.block(byID: created.id)?.title == "Late Ops")
+
+        let todayTrimmed = ManualTimeBlockRecord(
+            id: created.id,
+            title: "Late Ops",
+            startedAt: day1.addingTimeInterval(20 * 60),
+            endedAt: midnight
+        )
+        let tomorrowOverflow = ManualTimeBlockRecord(
+            id: UUID(),
+            title: "Late Ops",
+            startedAt: midnight,
+            endedAt: nextDayEnd
+        )
+        repo.applyMutationBatch(updated: [todayTrimmed], created: [tomorrowOverflow])
+
+        let day1Blocks = repo.fetchBlocks(onDay: day1, calendar: calendar)
+        let day2Blocks = repo.fetchBlocks(onDay: midnight, calendar: calendar)
+        #expect(day1Blocks.count == 1)
+        #expect(day1Blocks[0].endedAt == midnight)
+        #expect(day2Blocks.count == 1)
+        #expect(day2Blocks[0].startedAt == midnight)
+        #expect(day2Blocks[0].endedAt == nextDayEnd)
+
+        repo.delete(id: created.id)
+        #expect(repo.fetchBlocks(onDay: day1, calendar: calendar).isEmpty)
     }
 }

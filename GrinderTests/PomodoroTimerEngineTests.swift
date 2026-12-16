@@ -330,4 +330,102 @@ struct PomodoroTimerEngineTests {
         #expect(engine2.primaryControlTitle == "Resume")
         #expect(abs(engine2.remainingSeconds - (25 * 60 - 330)) < 0.01)
     }
+
+    @Test("Focus -> Short Rest always auto-starts with linked ID, while Focus -> Long Break waits paused")
+    func focusToShortRestAlwaysAutoStartsAndLongBreakWaitsPaused() {
+        let defaults = makeIsolatedDefaults()
+        let prefs = PreferencesStore(defaults: defaults)
+        prefs.autoStartNextPeriod = false
+        prefs.sessionsBeforeLongBreak = 2
+
+        var now = Date(timeIntervalSince1970: 1_700_000_000)
+        let tracker = LongBreakTracker(defaults: defaults, now: now)
+        let engine = PomodoroTimerEngine(
+            preferences: prefs,
+            longBreakTracker: tracker,
+            snapshotStore: InMemorySnapshotStore(),
+            nowProvider: { now }
+        )
+
+        var recorded: [CompletedSessionPayload] = []
+        engine.onRecordSession = { recorded.append($0) }
+
+        let task = TaskDescriptor(id: UUID(), name: "Coding", workMinutes: 1, restMinutes: 1)
+        engine.bootstrap(with: [task])
+        engine.play()
+
+        // First Focus finishes -> Short Rest MUST auto-start even with autoStartNextPeriod == false.
+        now = now.addingTimeInterval(60)
+        engine.tick()
+        #expect(recorded.count == 1)
+        let focusID = recorded[0].id
+        #expect(engine.phase == .shortRest)
+        #expect(engine.isRunning == true)
+
+        // Short Rest finishes -> links to Focus ID, and next Focus waits paused.
+        now = now.addingTimeInterval(60)
+        engine.tick()
+        #expect(recorded.count == 2)
+        #expect(recorded[1].phase == .shortRest)
+        #expect(recorded[1].linkedFocusSessionID == focusID)
+        #expect(engine.phase == .focus)
+        #expect(engine.isRunning == false)
+
+        // Second Focus finishes -> Long Break due, must wait paused when autoStartNextPeriod == false.
+        engine.play()
+        now = now.addingTimeInterval(60)
+        engine.tick()
+        #expect(engine.phase == .longRest)
+        #expect(engine.isRunning == false)
+    }
+
+    @Test("Mid-session pauses record pause intervals and stretch live projection")
+    func midSessionPausesRecordedAndProjectStretchedEnd() {
+        let defaults = makeIsolatedDefaults()
+        let prefs = PreferencesStore(defaults: defaults)
+        prefs.sessionsBeforeLongBreak = 4
+
+        var now = Date(timeIntervalSince1970: 1_700_000_000)
+        let start = now
+        let tracker = LongBreakTracker(defaults: defaults, now: now)
+        let engine = PomodoroTimerEngine(
+            preferences: prefs,
+            longBreakTracker: tracker,
+            snapshotStore: InMemorySnapshotStore(),
+            nowProvider: { now }
+        )
+
+        var recorded: [CompletedSessionPayload] = []
+        var projections: [LiveTimerProjection] = []
+        engine.onRecordSession = { recorded.append($0) }
+        engine.onProjectedBlockActive = { projections.append($0) }
+
+        let task = TaskDescriptor(id: UUID(), name: "Writing", workMinutes: 10, restMinutes: 5)
+        engine.bootstrap(with: [task])
+        engine.play()
+
+        // Initial projection projects Focus (10m) + attached Short Rest (5m) = 15m.
+        #expect(projections.count == 1)
+        #expect(projections[0].projectedFullEnd == start.addingTimeInterval(15 * 60))
+
+        // Work 4 min, pause for 3 min, resume and finish remaining 6 min.
+        now = now.addingTimeInterval(4 * 60)
+        engine.tick()
+        engine.pause()
+        let pauseStart = now
+
+        now = now.addingTimeInterval(3 * 60)
+        let pausedProjection = engine.liveBlockProjection(at: now)
+        #expect(pausedProjection?.isPaused == true)
+        #expect(pausedProjection?.pauseIntervals.count == 1)
+        #expect(pausedProjection?.projectedPhaseEnd == now.addingTimeInterval(6 * 60))
+
+        engine.play() // resume
+        now = now.addingTimeInterval(6 * 60)
+        engine.tick()
+
+        #expect(recorded.count == 1)
+        #expect(recorded[0].pauseIntervals.count == 1)
+        #expect(recorded[0].pauseIntervals[0] == PauseInterval(startedAt: pauseStart, endedAt: pauseStart.addingTimeInterval(3 * 60)))
+    }
 }

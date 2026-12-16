@@ -108,4 +108,54 @@ struct ReportAggregatorTests {
         #expect(DurationFormatter.humanReadable(seconds: 3600) == "1h")
         #expect(DurationFormatter.humanReadable(seconds: 5400) == "1h 30m")
     }
+
+    @Test("Includes elapsed manual blocks chronologically, hides future manual blocks, and sums paused time")
+    func mergesElapsedManualBlocksAndTracksPauses() {
+        let base = Date(timeIntervalSince1970: 1_700_000_000)
+        let asOf = base.addingTimeInterval(3600) // 1 hour after base
+
+        let focusWithPause = FocusSessionRecord(
+            id: UUID(),
+            taskNameSnapshot: "Deep Work",
+            phase: .focus,
+            startedAt: base,
+            endedAt: base.addingTimeInterval(1800),
+            durationSeconds: 1500,
+            wasEndedEarly: false,
+            wasSkipped: false,
+            notes: "",
+            pauseIntervals: [
+                PauseInterval(startedAt: base.addingTimeInterval(600), endedAt: base.addingTimeInterval(900))
+            ]
+        )
+        let elapsedManual = ManualTimeBlockRecord(
+            id: UUID(),
+            title: "Team Standup",
+            startedAt: base.addingTimeInterval(1800),
+            endedAt: base.addingTimeInterval(3600)
+        )
+        let futureManual = ManualTimeBlockRecord(
+            id: UUID(),
+            title: "Afternoon Planning",
+            startedAt: base.addingTimeInterval(7200),
+            endedAt: base.addingTimeInterval(9000)
+        )
+
+        let summary = ReportAggregator.summarizeDay(
+            date: base,
+            sessions: [focusWithPause],
+            manualBlocks: [futureManual, elapsedManual],
+            asOf: asOf
+        )
+
+        #expect(summary.manualBlockCount == 1)
+        #expect(summary.totalManualSeconds == 1800)
+        #expect(summary.totalPausedSeconds == 300)
+        #expect(summary.entries.count == 2)
+        if case .manualBlock(let block) = summary.entries[1] {
+            #expect(block.title == "Team Standup")
+        } else {
+            Issue.record("Expected second chronological entry to be the elapsed manual block")
+        }
+    }
 }

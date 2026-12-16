@@ -4,6 +4,7 @@ struct MainTimerView: View {
     let coordinator: AppCoordinator
 
     @Environment(\.openWindow) private var openWindow
+    @State private var hasAutoOpenedPlanner = false
 
     private var engine: PomodoroTimerEngine { coordinator.timerEngine }
     private var preferences: PreferencesStore { coordinator.preferences }
@@ -33,6 +34,9 @@ struct MainTimerView: View {
             Divider()
 
             ReportsFooterView(
+                onOpenPlanner: {
+                    openWindow(id: SceneID.planner)
+                },
                 onOpenTodayReport: {
                     let today = Calendar.current.startOfDay(for: Date())
                     openWindow(id: SceneID.dayReport, value: today)
@@ -45,13 +49,19 @@ struct MainTimerView: View {
         .padding(.horizontal, 16)
         .padding(.top, 8)
         .padding(.bottom, 14)
-        .frame(minWidth: 276, idealWidth: 300, minHeight: 338, idealHeight: 365)
+        .frame(minWidth: 276, idealWidth: 300, minHeight: 368, idealHeight: 396)
         .background(
             MainWindowAccessor(
                 controller: coordinator.windowController,
                 alwaysOnTop: preferences.alwaysOnTop
             )
         )
+        .onAppear {
+            if !hasAutoOpenedPlanner {
+                hasAutoOpenedPlanner = true
+                openWindow(id: SceneID.planner)
+            }
+        }
     }
 
     private var topBar: some View {

@@ -59,6 +59,17 @@ final class LongBreakTracker {
         return focusSessionsSinceLastLongBreak >= threshold
     }
 
+    /// Pure peek: returns whether completing the current focus session will trigger a Long Break.
+    func wouldTriggerLongBreakOnNextFocus(on date: Date, configuration: LongBreakConfiguration) -> Bool {
+        guard configuration.isEnabled else { return false }
+        let currentDayStart = calendar.startOfDay(for: date)
+        let currentCount = calendar.isDate(trackedDayStart, inSameDayAs: currentDayStart)
+            ? focusSessionsSinceLastLongBreak
+            : 0
+        let threshold = max(1, configuration.sessionsBeforeLongBreak)
+        return (currentCount + 1) >= threshold
+    }
+
     /// Resets the counter after a long break finishes or is skipped.
     func recordLongBreakTaken(on date: Date) {
         trackedDayStart = calendar.startOfDay(for: date)

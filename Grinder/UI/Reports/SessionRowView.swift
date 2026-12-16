@@ -4,6 +4,7 @@ struct SessionRowView: View {
     let session: FocusSessionRecord
     let focusColor: Color
     let restColor: Color
+    let pauseColor: Color
     let onUpdateNotes: (String) -> Void
     let onDelete: () -> Void
 
@@ -32,6 +33,10 @@ struct SessionRowView: View {
             return "Skipped"
         }
         return DurationFormatter.humanReadable(seconds: session.durationSeconds)
+    }
+
+    private var pauseSummary: String? {
+        MarkdownReportFormatter.pauseSummaryText(for: session.pauseIntervals, timeFormatter: Self.timeFormatter)
     }
 
     var body: some View {
@@ -63,6 +68,13 @@ struct SessionRowView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
+
+                if let pauseSummary {
+                    Label(pauseSummary, systemImage: "pause.circle.fill")
+                        .font(.caption2)
+                        .foregroundStyle(pauseColor)
+                        .padding(.top, 1)
+                }
 
                 if !session.notes.isEmpty {
                     Text(session.notes)
@@ -177,5 +189,124 @@ struct SessionRowView: View {
             }
         }
         .padding(12)
+    }
+}
+
+/// Distinct report row for a user-created Manual Time Block (matching Focus session edit/delete capabilities).
+struct ManualBlockReportRowView: View {
+    let block: ManualTimeBlockRecord
+    let onUpdateTitle: (String) -> Void
+    let onDelete: () -> Void
+
+    @State private var isEditing = false
+    @State private var draftTitle = ""
+
+    private static let timeFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .none
+        formatter.timeStyle = .short
+        return formatter
+    }()
+
+    private var timeRangeText: String {
+        let start = Self.timeFormatter.string(from: block.startedAt)
+        let end = Self.timeFormatter.string(from: block.endedAt)
+        return start == end ? start : "\(start) – \(end)"
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                .strokeBorder(style: StrokeStyle(lineWidth: 1.25, dash: [2.5, 2]))
+                .foregroundStyle(.secondary)
+                .frame(width: 9, height: 9)
+                .padding(.top, 5)
+
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(block.title)
+                        .font(.body)
+                        .fontWeight(.medium)
+                        .lineLimit(1)
+
+                    Text("Manual")
+                        .font(.caption2)
+                        .fontWeight(.medium)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(
+                            Capsule()
+                                .strokeBorder(style: StrokeStyle(lineWidth: 0.75, dash: [3, 2]))
+                                .foregroundStyle(.secondary.opacity(0.6))
+                        )
+                        .foregroundStyle(.secondary)
+                }
+
+                Text(timeRangeText)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+
+            Spacer(minLength: 8)
+
+            HStack(spacing: 8) {
+                Text(DurationFormatter.humanReadable(seconds: block.durationSeconds))
+                    .font(.subheadline)
+                    .fontWeight(.medium)
+                    .monospacedDigit()
+
+                Button {
+                    draftTitle = block.title
+                    isEditing = true
+                } label: {
+                    Image(systemName: "pencil")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.borderless)
+                .help("Edit block description")
+                .popover(isPresented: $isEditing, arrowEdge: .trailing) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Edit Manual Block")
+                            .font(.headline)
+
+                        TextField("What were you working on?", text: $draftTitle)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 240)
+                            .onSubmit {
+                                onUpdateTitle(draftTitle)
+                                isEditing = false
+                            }
+
+                        HStack {
+                            Spacer()
+                            Button("Cancel") {
+                                isEditing = false
+                            }
+                            .controlSize(.small)
+
+                            Button("Save") {
+                                onUpdateTitle(draftTitle)
+                                isEditing = false
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.small)
+                        }
+                    }
+                    .padding(12)
+                }
+
+                Button(role: .destructive, action: onDelete) {
+                    Image(systemName: "trash")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.borderless)
+                .help("Delete manual block")
+            }
+            .padding(.top, 2)
+        }
+        .padding(.vertical, 6)
     }
 }

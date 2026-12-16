@@ -17,7 +17,7 @@ struct GeneralSettingsTab: View {
 
             Section("Behavior") {
                 Toggle("Auto-start next period", isOn: $preferences.autoStartNextPeriod)
-                Text("Automatically starts the next focus or rest period when a timer finishes.")
+                Text("Automatically starts the next Focus or Long Break period when a timer finishes. Short rests always start automatically after Focus.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
 

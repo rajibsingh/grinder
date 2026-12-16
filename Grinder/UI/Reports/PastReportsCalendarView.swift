@@ -17,6 +17,7 @@ struct PastReportsCalendarView: View {
 
     private var activeDayNumbers: Set<Int> {
         _ = coordinator.sessionsRevision
+        _ = coordinator.manualBlocksRevision
         return coordinator.activeDayNumbers(inMonthContaining: displayedMonth)
     }
 

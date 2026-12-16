@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Codable sRGB color representation for storing custom Focus and Rest colors in UserDefaults.
+/// Codable sRGB color representation for storing custom Focus, Rest, and Pause colors in UserDefaults.
 struct RGBAColor: Codable, Equatable, Hashable, Sendable {
     let red: Double
     let green: Double
@@ -10,6 +10,7 @@ struct RGBAColor: Codable, Equatable, Hashable, Sendable {
 
     static let defaultFocusBlue = RGBAColor(red: 0.0, green: 0.478, blue: 1.0, alpha: 1.0)
     static let defaultRestGreen = RGBAColor(red: 0.204, green: 0.780, blue: 0.349, alpha: 1.0)
+    static let defaultPauseAmber = RGBAColor(red: 0.850, green: 0.635, blue: 0.235, alpha: 1.0)
 
     var color: Color {
         Color(.sRGB, red: red, green: green, blue: blue, opacity: alpha)

@@ -3,6 +3,7 @@ import SwiftData
 
 enum SceneID {
     static let main = "main-timer"
+    static let planner = "planner"
     static let taskEditor = "task-editor"
     static let dayReport = "day-report"
     static let pastReports = "past-reports"
@@ -13,7 +14,8 @@ enum TaskEditorRequest: Codable, Hashable, Sendable {
     case edit(UUID)
 }
 
-/// Thin composition root wiring repositories, timer engine, and macOS system services.
+/// Thin composition root wiring repositories, timer engine, Planner collision resolution,
+/// and macOS system services.
 @MainActor
 @Observable
 final class AppCoordinator {
@@ -29,10 +31,12 @@ final class AppCoordinator {
 
     private let taskRepository: TaskRepository
     private let sessionRepository: SessionRepository
+    private let manualBlockRepository: ManualBlockRepository
     private let lifecycleMonitor: SystemLifecycleMonitor
 
     private(set) var tasks: [TaskDescriptor] = []
     private(set) var sessionsRevision: Int = 0
+    private(set) var manualBlocksRevision: Int = 0
 
     init(
         modelContainer: ModelContainer? = nil,
@@ -42,7 +46,7 @@ final class AppCoordinator {
         if let modelContainer {
             container = modelContainer
         } else {
-            let schema = Schema([PomodoroTask.self, FocusSession.self])
+            let schema = Schema([PomodoroTask.self, FocusSession.self, ManualTimeBlock.self])
             let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: false)
             do {
                 container = try ModelContainer(for: schema, configurations: [config])
@@ -63,6 +67,7 @@ final class AppCoordinator {
         self.longBreakTracker = LongBreakTracker(defaults: defaults)
         self.taskRepository = TaskRepository(modelContext: container.mainContext)
         self.sessionRepository = SessionRepository(modelContext: container.mainContext)
+        self.manualBlockRepository = ManualBlockRepository(modelContext: container.mainContext)
         self.notificationService = NotificationService()
         self.launchAtLoginService = LaunchAtLoginService()
         self.hotKeyService = GlobalHotKeyService()
@@ -123,16 +128,123 @@ final class AppCoordinator {
         soundService.play(named: name)
     }
 
-    // MARK: - Report Queries & Mutations
+    // MARK: - Planner Queries & Mutations
 
-    func dayReport(for date: Date) -> DailyReportSummary {
-        let sessions = sessionRepository.fetchSessions(onDay: date).map(\.record)
-        return ReportAggregator.summarizeDay(date: date, sessions: sessions)
+    func plannerPomodoroBlocks(
+        forDay date: Date,
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> [PlannerPomodoroBlock] {
+        let sessions = sessionRepository.fetchSessions(onDay: date, calendar: calendar).map(\.record)
+        let liveProjection = calendar.isDate(date, inSameDayAs: now)
+            ? timerEngine.liveBlockProjection(at: now)
+            : nil
+        return PlannerTimelineBuilder.buildPomodoroBlocks(
+            forDay: date,
+            now: now,
+            sessions: sessions,
+            liveProjection: liveProjection,
+            calendar: calendar
+        )
     }
 
-    func activeDayNumbers(inMonthContaining date: Date) -> Set<Int> {
+    func manualBlocks(onDay date: Date, calendar: Calendar = .current) -> [ManualTimeBlockRecord] {
+        manualBlockRepository.fetchBlocks(onDay: date, calendar: calendar).map(\.record)
+    }
+
+    @discardableResult
+    func createManualBlock(
+        title: String = "Untitled",
+        startedAt: Date,
+        endedAt: Date
+    ) -> ManualTimeBlockRecord {
+        let created = manualBlockRepository.create(
+            title: title,
+            startedAt: startedAt,
+            endedAt: endedAt
+        )
+        manualBlocksRevision += 1
+        return created.record
+    }
+
+    func updateManualBlock(
+        id: UUID,
+        title: String? = nil,
+        startedAt: Date? = nil,
+        endedAt: Date? = nil
+    ) {
+        guard manualBlockRepository.update(
+            id: id,
+            title: title,
+            startedAt: startedAt,
+            endedAt: endedAt
+        ) != nil else { return }
+        manualBlocksRevision += 1
+    }
+
+    func updateManualBlockTitle(id: UUID, title: String) {
+        updateManualBlock(id: id, title: title)
+    }
+
+    func deleteManualBlock(id: UUID) {
+        manualBlockRepository.delete(id: id)
+        manualBlocksRevision += 1
+    }
+
+    /// Checks whether the currently active (running or paused-stretched) Pomodoro block
+    /// collides with any upcoming manual block and pushes/cascades manual blocks forward.
+    func resolveCollisionsForActiveProjection(_ projection: LiveTimerProjection, calendar: Calendar = .current) {
+        let dayStart = calendar.startOfDay(for: projection.startedAt)
+        guard let dayEnd = calendar.date(byAdding: .day, value: 1, to: dayStart) else { return }
+
+        let existingBlocks = manualBlockRepository.fetchBlocks(onDay: projection.startedAt, calendar: calendar)
+            .map(\.record)
+        guard !existingBlocks.isEmpty else { return }
+
+        let pomodoroRange = TimeRange(start: projection.startedAt, end: projection.projectedFullEnd)
+        let resolution = PlannerCollisionResolver.resolvePomodoroPush(
+            pomodoroRange: pomodoroRange,
+            manualBlocks: existingBlocks,
+            dayEnd: dayEnd
+        )
+
+        guard resolution.hasChanges else { return }
+        manualBlockRepository.applyMutationBatch(
+            updated: resolution.updatedBlocks,
+            created: resolution.createdNextDayBlocks
+        )
+        manualBlocksRevision += 1
+    }
+
+    func syncPausedStretchCollisionsIfNeeded(at now: Date = Date()) {
+        guard let projection = timerEngine.liveBlockProjection(at: now), projection.isPaused else {
+            return
+        }
+        resolveCollisionsForActiveProjection(projection)
+    }
+
+    // MARK: - Report Queries & Mutations
+
+    func dayReport(for date: Date, asOf now: Date = Date()) -> DailyReportSummary {
+        let sessions = sessionRepository.fetchSessions(onDay: date).map(\.record)
+        let blocks = manualBlockRepository.fetchBlocks(onDay: date).map(\.record)
+        return ReportAggregator.summarizeDay(
+            date: date,
+            sessions: sessions,
+            manualBlocks: blocks,
+            asOf: now
+        )
+    }
+
+    func activeDayNumbers(inMonthContaining date: Date, asOf now: Date = Date()) -> Set<Int> {
         let sessions = sessionRepository.fetchSessions(inMonthContaining: date).map(\.record)
-        return ReportAggregator.activeDayNumbers(for: sessions, inMonthContaining: date)
+        let blocks = manualBlockRepository.fetchBlocks(inMonthContaining: date).map(\.record)
+        return ReportAggregator.activeDayNumbers(
+            for: sessions,
+            manualBlocks: blocks,
+            asOf: now,
+            inMonthContaining: date
+        )
     }
 
     func updateSessionNotes(id: UUID, notes: String) {
@@ -151,6 +263,7 @@ final class AppCoordinator {
         timerEngine.onRecordSession = { [weak self] payload in
             guard let self else { return }
             self.sessionRepository.record(
+                id: payload.id,
                 taskNameSnapshot: payload.taskNameSnapshot,
                 phase: payload.phase,
                 startedAt: payload.startedAt,
@@ -158,9 +271,15 @@ final class AppCoordinator {
                 durationSeconds: payload.durationSeconds,
                 wasEndedEarly: payload.wasEndedEarly,
                 wasSkipped: payload.wasSkipped,
-                notes: payload.notes
+                notes: payload.notes,
+                pauseIntervals: payload.pauseIntervals,
+                linkedFocusSessionID: payload.linkedFocusSessionID
             )
             self.sessionsRevision += 1
+        }
+
+        timerEngine.onProjectedBlockActive = { [weak self] projection in
+            self?.resolveCollisionsForActiveProjection(projection)
         }
 
         timerEngine.onPeriodCompleted = { [weak self] completedPhase, nextPhase in

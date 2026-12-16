@@ -11,6 +11,7 @@ final class SessionRepository {
 
     @discardableResult
     func record(
+        id: UUID = UUID(),
         taskNameSnapshot: String,
         phase: TimerPhase = .focus,
         startedAt: Date,
@@ -18,9 +19,12 @@ final class SessionRepository {
         durationSeconds: Int,
         wasEndedEarly: Bool,
         wasSkipped: Bool = false,
-        notes: String = ""
+        notes: String = "",
+        pauseIntervals: [PauseInterval] = [],
+        linkedFocusSessionID: UUID? = nil
     ) -> FocusSession {
         let session = FocusSession(
+            id: id,
             taskNameSnapshot: taskNameSnapshot,
             phase: phase,
             startedAt: startedAt,
@@ -28,7 +32,9 @@ final class SessionRepository {
             durationSeconds: max(0, durationSeconds),
             wasEndedEarly: wasEndedEarly,
             wasSkipped: wasSkipped,
-            notes: notes
+            notes: notes,
+            pauseIntervals: pauseIntervals,
+            linkedFocusSessionID: linkedFocusSessionID
         )
         modelContext.insert(session)
         saveContext()

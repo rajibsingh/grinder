@@ -23,6 +23,15 @@ struct AppearanceSettingsTab: View {
                     ),
                     supportsOpacity: false
                 )
+
+                ColorPicker(
+                    "Pause period color",
+                    selection: Binding(
+                        get: { preferences.pauseColor },
+                        set: { preferences.pauseColor = $0 }
+                    ),
+                    supportsOpacity: false
+                )
             }
 
             Section {

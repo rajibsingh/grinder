@@ -22,6 +22,7 @@ final class PreferencesStore {
         static let sessionsBeforeLongBreak = "grinder.pref.sessionsBeforeLongBreak"
         static let focusColor = "grinder.pref.focusColor"
         static let restColor = "grinder.pref.restColor"
+        static let pauseColor = "grinder.pref.pauseColor"
         static let focusSoundName = "grinder.pref.focusSoundName"
         static let restSoundName = "grinder.pref.restSoundName"
         static let notificationsEnabled = "grinder.pref.notificationsEnabled"
@@ -78,6 +79,10 @@ final class PreferencesStore {
         didSet { Self.encode(restColorRGBA, forKey: Key.restColor, in: defaults) }
     }
 
+    var pauseColorRGBA: RGBAColor {
+        didSet { Self.encode(pauseColorRGBA, forKey: Key.pauseColor, in: defaults) }
+    }
+
     var focusSoundName: String {
         didSet { defaults.set(focusSoundName, forKey: Key.focusSoundName) }
     }
@@ -107,6 +112,7 @@ final class PreferencesStore {
         self.sessionsBeforeLongBreak = max(1, defaults.object(forKey: Key.sessionsBeforeLongBreak) as? Int ?? 4)
         self.focusColorRGBA = Self.decode(RGBAColor.self, forKey: Key.focusColor, in: defaults) ?? .defaultFocusBlue
         self.restColorRGBA = Self.decode(RGBAColor.self, forKey: Key.restColor, in: defaults) ?? .defaultRestGreen
+        self.pauseColorRGBA = Self.decode(RGBAColor.self, forKey: Key.pauseColor, in: defaults) ?? .defaultPauseAmber
         self.focusSoundName = defaults.string(forKey: Key.focusSoundName) ?? defaultSoundName
         self.restSoundName = defaults.string(forKey: Key.restSoundName) ?? defaultSoundName
         self.notificationsEnabled = defaults.object(forKey: Key.notificationsEnabled) as? Bool ?? true
@@ -130,6 +136,11 @@ final class PreferencesStore {
     var restColor: Color {
         get { restColorRGBA.color }
         set { restColorRGBA = RGBAColor(color: newValue) }
+    }
+
+    var pauseColor: Color {
+        get { pauseColorRGBA.color }
+        set { pauseColorRGBA = RGBAColor(color: newValue) }
     }
 
     func activeColor(for phase: TimerPhase) -> Color {
@@ -157,6 +168,7 @@ final class PreferencesStore {
     func resetColorsToDefaults() {
         focusColorRGBA = .defaultFocusBlue
         restColorRGBA = .defaultRestGreen
+        pauseColorRGBA = .defaultPauseAmber
     }
 
     func resetShortcutsToDefaults() {

@@ -9,9 +9,15 @@ struct GrinderApp: App {
         Window("Grinder", id: SceneID.main) {
             MainTimerView(coordinator: coordinator)
         }
-        .defaultSize(width: 300, height: 365)
+        .defaultSize(width: 300, height: 396)
         .windowResizability(.contentMinSize)
         .windowStyle(.hiddenTitleBar)
+
+        Window("Planner", id: SceneID.planner) {
+            PlannerWindowView(coordinator: coordinator)
+        }
+        .defaultSize(width: 500, height: 700)
+        .windowResizability(.contentMinSize)
 
         WindowGroup("Task", id: SceneID.taskEditor, for: TaskEditorRequest.self) { $request in
             if let request {
@@ -26,7 +32,7 @@ struct GrinderApp: App {
                 DayReportWindowView(coordinator: coordinator, date: date)
             }
         }
-        .defaultSize(width: 500, height: 460)
+        .defaultSize(width: 560, height: 480)
 
         Window("Past Reports", id: SceneID.pastReports) {
             PastReportsCalendarView(coordinator: coordinator)
